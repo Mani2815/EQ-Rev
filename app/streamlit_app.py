@@ -142,11 +142,6 @@ def filters(df: pd.DataFrame, platform: str | None = None) -> pd.DataFrame:
     return out.copy()
 
 
-def coverage_notice(df: pd.DataFrame) -> None:
-    incomplete = int(df.capture_status.fillna("partial").ne("complete").sum()) if "capture_status" in df else len(df)
-    st.info(f"{len(df):,} observations in this selection · {incomplete:,} from sessions without confirmed complete coverage. Locations are requested locations unless verified; source positions are not independently verified UI ranks.")
-
-
 def metrics(items: list[tuple[str, object]]) -> None:
     for col, (label, value) in zip(st.columns(len(items)), items):
         col.metric(label, value)
@@ -236,7 +231,6 @@ def explorer(ctx: dict) -> None:
     st.title("Marketplace Data Explorer")
     st.caption("Explore collected liquid detergent observations across Blinkit and Zepto.")
     df = filters(ctx["df"])
-    coverage_notice(df)
     metrics([("Raw observations", f"{len(ctx['raw']):,}"), ("Processed observations", f"{len(df):,}"), ("Brands", df.brand.nunique()), ("Platforms", df.platform.nunique()), ("Requested cities", df.city.nunique())])
     if df.empty:
         st.warning("No observations match these filters. Reset or broaden your selection.")
@@ -261,7 +255,6 @@ def platform_page(ctx: dict, platform: str) -> None:
     if df.empty:
         st.warning("No observations match these filters. Reset or broaden your selection.")
         return
-    coverage_notice(df)
     tables = analytics_for_selection(df, ctx["settings"])
     st.subheader("Search ranking findings")
     findings(tables["ranking_insights"])
@@ -309,7 +302,6 @@ def comparison(ctx: dict) -> None:
     if df.empty:
         st.warning("No observations match these filters. Reset or broaden your selection.")
         return
-    coverage_notice(df)
     tables = analytics_for_selection(df, ctx["settings"])
     matches = tables["crossplatform_matched_city"]
     brand_sets = {p: set(df.loc[df.platform.eq(p), "brand"].dropna()) for p in ("blinkit", "zepto")}
@@ -373,7 +365,6 @@ def methodology(ctx: dict) -> None:
     st.title("Data Engineering & Reverse Engineering")
     st.caption("Evidence, validation, and downloads for the active dataset.")
     df = filters(ctx["df"])
-    coverage_notice(df)
     st.subheader("Pipeline overview")
     st.code("Authorised saved observations → Extractors → Raw CSV → Cleaning and validation → Analytics → Dashboard and reports", language=None)
     st.caption("The dashboard works offline and never invokes marketplace collection.")
