@@ -86,7 +86,11 @@ def run_collection(
         project_root,
     )
     completed = set() if force else load_completed_keys(log_csv_path)
-    blocked_platforms = set() if force else load_blocked_platforms(log_csv_path)
+    blocked_platforms = load_blocked_platforms(log_csv_path)
+    if force:
+        # --force is not permission to clear the recorded Blinkit 429 block.
+        # Keep the historical Zepto behaviour unchanged.
+        blocked_platforms.discard("zepto")
 
     collectors = {
         "blinkit": BlinkitCollector(settings=settings, project_root=project_root),
@@ -98,7 +102,7 @@ def run_collection(
     for platform in active_platforms:
         if platform in blocked_platforms:
             logger.warning(
-                "Skipping platform %s (previously logged as 'blocked' in collection_log.csv; pass --force to retry).",
+                "Skipping platform %s (previously logged as 'blocked' in collection_log.csv).",
                 platform,
             )
             continue

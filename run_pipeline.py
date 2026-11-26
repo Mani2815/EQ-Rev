@@ -59,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Re-collect even if already logged as success in collection_log.csv.",
+        help="Re-collect completed combinations; does not clear a Blinkit block.",
     )
     return parser
 

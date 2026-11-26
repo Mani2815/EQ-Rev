@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 from typing import Any
 
 from playwright.sync_api import Browser, Page, Response
@@ -34,6 +35,27 @@ def _has_blinkit_next_page(payloads: list[dict[str, Any]]) -> bool:
         return False
     pagination = (payloads[-1].get("response") or {}).get("pagination") or {}
     return bool(pagination.get("next_url"))
+
+
+def _verify_delivery_address(address: str, city: str, area: str, pincode: str) -> None:
+    """Fail closed unless the visible header matches the requested city and area.
+
+    A header without a PIN establishes a city/area text match only; it does not
+    independently verify the requested PIN for downstream comparisons.
+    """
+    def normalise(value: str) -> str:
+        return " ".join(re.findall(r"\w+", str(value).casefold()))
+
+    text, expected_city, expected_area = map(normalise, (address, city, area))
+    if not text or not expected_city or not expected_area:
+        raise ValueError("Delivery location verification failed: missing visible address, city or area")
+    if any(term in text for term in ("not serviceable", "unserviceable", "no store nearby", "not delivering", "delivery unavailable")):
+        raise ValueError("Delivery location verification failed: address is not serviceable")
+    if f" {expected_city} " not in f" {text} " or f" {expected_area} " not in f" {text} ":
+        raise ValueError("Delivery location verification failed: visible address does not match the requested city and area")
+    displayed_pins = re.findall(r"(?<!\d)\d{6}(?!\d)", address)
+    if displayed_pins and any(pin != str(pincode) for pin in displayed_pins):
+        raise ValueError("Delivery location verification failed: displayed PIN differs from the requested PIN")
 
 
 class BlinkitCollector(BaseCollector):
@@ -77,6 +99,9 @@ class BlinkitCollector(BaseCollector):
 
         loc_bar = page.locator("[class*='LocationBar__Container']").first
         bar_text = loc_bar.inner_text(timeout=5000) if loc_bar.count() > 0 else ""
+        if blocked_state["reason"]:
+            raise CollectionBlockedError(blocked_state["reason"])
+        _verify_delivery_address(bar_text, city, area, pincode)
         self.logger.info("Blinkit location bar set to: %s", " | ".join(bar_text.splitlines()))
 
     def _run_once(

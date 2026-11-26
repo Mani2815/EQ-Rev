@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 from etl.import_saved import append_captures, prepare_manifest
-from etl.parse_raw import RAW_LISTINGS_COLUMNS
+from etl.parse_raw import RAW_LISTINGS_COLUMNS, run_parse
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,6 +42,7 @@ def test_manifest_preview_and_append_preserve_existing_rows_and_raw_link(workspa
     captures = prepare_manifest(manifest, workspace)
     assert len(captures) == 1 and len(captures[0].rows) == 1
     assert captures[0].rows[0]["rank"] == 4
+    assert captures[0].rows[0]["in_stock"] is None
     assert not (workspace / captures[0].destination).exists()
     assert append_captures(captures, workspace) == 1
     with (workspace / "data/raw/raw_listings.csv").open(newline="", encoding="utf-8") as file:
@@ -65,3 +66,18 @@ def test_invalid_manifest_fields_rejected(workspace):
     manifest = write_capture(workspace, payload(), pincode="not-a-pin")
     with pytest.raises(ValueError, match="six-digit"):
         prepare_manifest(manifest, workspace)
+
+
+def test_parse_preserves_existing_rows_and_handles_utf8_bom(workspace):
+    manifest = write_capture(workspace, payload())
+    source = workspace / "capture.json"
+    source.write_bytes(b"\xef\xbb\xbf" + source.read_bytes())
+    captures = prepare_manifest(manifest, workspace)
+    assert append_captures(captures, workspace) == 1
+    run_parse({}, workspace)
+    run_parse({}, workspace)
+    with (workspace / "data/raw/raw_listings.csv").open(newline="", encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    assert len(rows) == 2
+    assert [row["product_id"] for row in rows] == ["old", "123"]
+    assert (workspace / rows[1]["raw_json_file"]).exists()

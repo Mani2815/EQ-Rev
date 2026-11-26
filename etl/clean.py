@@ -42,6 +42,12 @@ def _parse_sponsored_status(val: Any) -> str:
     return "sponsored" if _parse_bool(val) else "organic"
 
 
+def _parse_optional_bool(val: Any) -> Any:
+    if pd.isna(val) or str(val).strip().lower() not in {"true", "false", "1", "0", "yes", "no", "y", "n"}:
+        return pd.NA
+    return _parse_bool(val)
+
+
 def extract_variant(product_name: Any) -> str:
     """Classify machine variant from product name keywords: top_load, front_load, or general."""
     if pd.isna(product_name):
@@ -95,7 +101,7 @@ def clean_listings(df_raw: pd.DataFrame) -> pd.DataFrame:
     df["requested_pincode"] = df["pincode"]
     df["confirmed_pincode"] = pd.NA
     df["location_verification_status"] = "unverified"
-    df["in_stock"] = df["in_stock"].apply(_parse_bool)
+    df["in_stock"] = df["in_stock"].apply(_parse_optional_bool).astype("boolean")
     df["sponsored_status"] = df["is_sponsored"].apply(_parse_sponsored_status)
     df["is_sponsored"] = df["sponsored_status"].eq("sponsored")
 

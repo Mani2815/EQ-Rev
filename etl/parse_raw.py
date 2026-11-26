@@ -108,9 +108,18 @@ def _extract_blinkit_rows(
             else None
         ) or cart_item.get("unit")
 
-        is_sold_out = bool(data.get("is_sold_out", False))
+        is_sold_out = data.get("is_sold_out")
         inventory = data.get("inventory")
-        in_stock = (not is_sold_out) and (int(inventory) > 0 if inventory is not None else True)
+        try:
+            inventory_count = int(inventory) if inventory is not None else None
+        except (TypeError, ValueError):
+            inventory_count = None
+        if is_sold_out is True or (inventory_count is not None and inventory_count <= 0):
+            in_stock = False
+        elif is_sold_out is False or inventory_count is not None:
+            in_stock = True
+        else:
+            in_stock = None
 
         overlay_badges = data.get("overlay_badges") or []
         has_ad_overlay = any(
@@ -280,7 +289,7 @@ def run_parse(settings: dict[str, Any], project_root: Path) -> Path:
             continue
 
         try:
-            payload = json.loads(json_path.read_text(encoding="utf-8"))
+            payload = json.loads(json_path.read_text(encoding="utf-8-sig"))
         except Exception as exc:
             logger.error("Corrupt JSON in %s: %s", json_path, exc)
             skipped_files += 1
@@ -316,14 +325,33 @@ def run_parse(settings: dict[str, Any], project_root: Path) -> Path:
         )
 
     raw_csv_path.parent.mkdir(parents=True, exist_ok=True)
-    with raw_csv_path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=RAW_LISTINGS_COLUMNS)
-        writer.writeheader()
-        writer.writerows(all_rows)
+    # Preserve pre-existing observations even when their source files are not
+    # available locally. Re-runs append only new capture/product identities.
+    keys = ("platform", "pincode", "keyword", "product_id", "scrape_ts")
+    existing = set()
+    has_csv = raw_csv_path.exists() and raw_csv_path.stat().st_size > 0
+    if has_csv:
+        with raw_csv_path.open(newline="", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh)
+            if reader.fieldnames != RAW_LISTINGS_COLUMNS:
+                raise ValueError("Existing raw CSV schema does not match; refusing to modify it")
+            existing = {tuple(str(row.get(key) or "") for key in keys) for row in reader}
+    new_rows = []
+    for row in all_rows:
+        key = tuple(str(row.get(field) or "") for field in keys)
+        if key not in existing:
+            existing.add(key)
+            new_rows.append(row)
+    if new_rows or not has_csv:
+        with raw_csv_path.open("a" if has_csv else "w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=RAW_LISTINGS_COLUMNS)
+            if not has_csv:
+                writer.writeheader()
+            writer.writerows(new_rows)
 
     logger.info(
-        "Parsed %d raw listings from %d JSON files (skipped=%d) -> %s",
-        len(all_rows),
+        "Parsed %d source listings, appended %d new observations from %d JSON files (skipped=%d) -> %s",
+        len(all_rows), len(new_rows),
         len(json_files),
         skipped_files,
         raw_csv_path,
