@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Runtime logs
+logs/*.log
+logs/*.log.*
+
+# Raw captured payloads and generated outputs (keep directory structure via .gitkeep)
+data/raw_json/*
+!data/raw_json/.gitkeep
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep

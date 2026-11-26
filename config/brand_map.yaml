@@ -1,0 +1,79 @@
+# Brand normalization map populated strictly from real brand_raw strings observed
+# in data/raw/raw_listings.csv across Blinkit and Zepto captures.
+
+brands:
+  "surf excel":
+    canonical_brand: "Surf Excel"
+    is_private_label: false
+  "ariel":
+    canonical_brand: "Ariel"
+    is_private_label: false
+  "beco":
+    canonical_brand: "Beco"
+    is_private_label: false
+  "rin":
+    canonical_brand: "Rin"
+    is_private_label: false
+  "godrej fab":
+    canonical_brand: "Godrej Fab"
+    is_private_label: false
+  "tide":
+    canonical_brand: "Tide"
+    is_private_label: false
+  "safewash":
+    canonical_brand: "Wipro Safewash"
+    is_private_label: false
+  "wipro safewash":
+    canonical_brand: "Wipro Safewash"
+    is_private_label: false
+  "ghadi":
+    canonical_brand: "Ghadi"
+    is_private_label: false
+  "henko":
+    canonical_brand: "Henko"
+    is_private_label: false
+  "genteel":
+    canonical_brand: "Godrej Genteel"
+    is_private_label: false
+  "godrej genteel":
+    canonical_brand: "Godrej Genteel"
+    is_private_label: false
+  "morelight":
+    canonical_brand: "More Light"
+    is_private_label: false
+  "more light":
+    canonical_brand: "More Light"
+    is_private_label: false
+  "koparo clean":
+    canonical_brand: "Koparo Clean"
+    is_private_label: false
+  "godrej ezee":
+    canonical_brand: "Godrej Ezee"
+    is_private_label: false
+  "ujala":
+    canonical_brand: "Ujala"
+    is_private_label: false
+  "mr. white":
+    canonical_brand: "Mr. White"
+    is_private_label: false
+  "qssiy":
+    canonical_brand: "Qssiy"
+    is_private_label: false
+  "dettol":
+    canonical_brand: "Dettol"
+    is_private_label: false
+  "ifb essentials":
+    canonical_brand: "IFB Essentials"
+    is_private_label: false
+  "born good":
+    canonical_brand: "Born Good"
+    is_private_label: false
+  "savemore":
+    canonical_brand: "SaveMore"
+    is_private_label: false
+  "robin":
+    canonical_brand: "Robin"
+    is_private_label: false
+  "moon&mount":
+    canonical_brand: "Moon & Mount"
+    is_private_label: false

@@ -1,0 +1,144 @@
+"""Cleaning, deduplication, variant tagging, and derived metrics for raw listings."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from utils.logging_config import get_logger
+
+CURRENCY_CLEAN_RE = re.compile(r"[^\d.]")
+
+
+def _parse_numeric_price(val: Any) -> float:
+    if pd.isna(val):
+        return float("nan")
+    if isinstance(val, (int, float)):
+        return float(val)
+    cleaned = CURRENCY_CLEAN_RE.sub("", str(val).strip())
+    if not cleaned:
+        return float("nan")
+    try:
+        return float(cleaned)
+    except ValueError:
+        return float("nan")
+
+
+def _parse_bool(val: Any) -> bool:
+    if isinstance(val, bool):
+        return val
+    if pd.isna(val):
+        return False
+    return str(val).strip().lower() in {"true", "1", "yes", "y"}
+
+
+def _parse_sponsored_status(val: Any) -> str:
+    """Do not mislabel missing advertising metadata as organic."""
+    if pd.isna(val) or str(val).strip() == "":
+        return "unknown"
+    return "sponsored" if _parse_bool(val) else "organic"
+
+
+def extract_variant(product_name: Any) -> str:
+    """Classify machine variant from product name keywords: top_load, front_load, or general."""
+    if pd.isna(product_name):
+        return "general"
+    text = str(product_name).lower()
+    has_load = bool(re.search(r"\bload\b", text))
+    has_front = bool(re.search(r"\bfront[\s\-]*load\b", text)) or (
+        has_load and bool(re.search(r"\bfront\b", text))
+    )
+    has_top = bool(re.search(r"\btop[\s\-]*load\b", text)) or (
+        has_load and bool(re.search(r"\btop\b", text))
+    )
+    if has_front and not has_top:
+        return "front_load"
+    if has_top and not has_front:
+        return "top_load"
+    return "general"
+
+
+def clean_listings(df_raw: pd.DataFrame) -> pd.DataFrame:
+    """Clean raw listings, preserve out-of-stock rows, deduplicate, and compute base derived fields."""
+    logger = get_logger("etl.clean")
+    if df_raw.empty:
+        raise ValueError("Input raw_listings DataFrame is empty; cannot clean.")
+
+    df = df_raw.copy()
+
+    string_cols = [
+        "platform",
+        "city",
+        "pincode",
+        "keyword",
+        "scrape_ts",
+        "product_id",
+        "product_name",
+        "brand_raw",
+        "pack_size_raw",
+        "raw_json_file",
+    ]
+    for col in string_cols:
+        if col in df.columns:
+            df[col] = df[col].fillna("").astype(str).str.strip()
+
+    df["platform"] = df["platform"].str.lower()
+    df["price"] = df["price"].apply(_parse_numeric_price)
+    df["mrp"] = df["mrp"].apply(_parse_numeric_price)
+    df["rank"] = pd.to_numeric(df["rank"], errors="coerce")
+    df["source_reported_rank"] = df["rank"]
+    df["ui_verified_rank"] = np.nan
+    df["rank_verification_status"] = "pending"
+    df["requested_pincode"] = df["pincode"]
+    df["confirmed_pincode"] = pd.NA
+    df["location_verification_status"] = "unverified"
+    df["in_stock"] = df["in_stock"].apply(_parse_bool)
+    df["sponsored_status"] = df["is_sponsored"].apply(_parse_sponsored_status)
+    df["is_sponsored"] = df["sponsored_status"].eq("sponsored")
+
+    before_exact = len(df)
+    df = df.drop_duplicates().reset_index(drop=True)
+    exact_dropped = before_exact - len(df)
+
+    # Deduplicate same product appearing twice within one search snapshot (keep lowest rank)
+    key_cols = ["platform", "pincode", "keyword", "product_id", "scrape_ts"]
+    before_key = len(df)
+    df = (
+        df.sort_values(by=["rank", "raw_json_file"], ascending=[True, True], na_position="last")
+        .drop_duplicates(subset=key_cols, keep="first")
+        .reset_index(drop=True)
+    )
+    key_dropped = before_key - len(df)
+
+    df["variant"] = df["product_name"].apply(extract_variant)
+    df["is_top10"] = df["rank"] <= 10
+    df["is_top20"] = df["rank"] <= 20
+    df["is_organic"] = df["sponsored_status"].eq("organic")
+    # Ranking claims require an explicitly complete session, never inferred pagination.
+    if "capture_status" not in df:
+        df["capture_status"] = "partial"
+    df["capture_status"] = df["capture_status"].fillna("partial").astype(str).str.lower()
+    df.loc[~df["capture_status"].isin(["complete", "partial", "blocked", "failed", "not_collected"]), "capture_status"] = "partial"
+    df["ranking_verified"] = False
+
+    # Discount percentage: (mrp - price) / mrp * 100 when mrp > 0 and price is valid
+    df["discount_pct"] = np.where(
+        (df["mrp"] > 0) & df["price"].notna(),
+        ((df["mrp"] - df["price"]) / df["mrp"]) * 100.0,
+        np.nan,
+    )
+    df["discount_pct"] = df["discount_pct"].round(2)
+
+    oos_count = int((~df["in_stock"]).sum())
+    logger.info(
+        "Cleaned %d -> %d rows (exact_dups=%d, key_dups=%d, out_of_stock_kept=%d)",
+        before_exact,
+        len(df),
+        exact_dropped,
+        key_dropped,
+        oos_count,
+    )
+    return df

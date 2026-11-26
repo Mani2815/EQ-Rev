@@ -1,0 +1,68 @@
+# Global runtime settings for quickcommerce-detergent-intel.
+# Values marked PLACEHOLDER must be confirmed or populated after Phase 1/2 verification.
+
+project:
+  name: quickcommerce-detergent-intel
+  python_min_version: "3.11"
+
+paths:
+  raw_json_dir: data/raw_json
+  raw_listings_csv: data/raw/raw_listings.csv
+  clean_listings_csv: data/processed/listings_clean.csv
+  dq_report_csv: data/processed/dq_report.csv
+  collection_log_csv: data/processed/collection_log.csv
+  relevance_removed_csv: data/processed/relevance_removed.csv
+  unmapped_brands_csv: data/processed/unmapped_brands.csv
+  logs_dir: logs
+  log_file: logs/pipeline.log
+  reports_dir: data/processed/reports
+
+logging:
+  level: INFO
+  format: "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+  date_format: "%Y-%m-%d %H:%M:%S"
+  max_bytes: 5242880
+  backup_count: 3
+
+collection:
+  # Compliance rules: low volume, 3-6s delay with jitter, stop on CAPTCHA/403/429
+  delay_min_seconds: 3.0
+  delay_max_seconds: 6.0
+  max_retries: 2
+  retry_backoff_seconds: 5.0
+  min_results_per_search: 20
+  target_results_per_search: 30
+  max_scrolls: 4
+  headed: true
+  timeout_ms: 30000
+  abort_status_codes: [403, 429]
+
+platforms:
+  blinkit:
+    enabled: true
+    base_url: "https://blinkit.com"
+    search_url_pattern: "/v1/layout/search"
+  zepto:
+    enabled: true
+    base_url: "https://www.zepto.com"
+    search_url_pattern: "/search-federator-service/api/v1/search"
+
+validation:
+  min_price: 0.01
+  max_discount_pct: 90.0
+  min_discount_pct: 0.0
+  uniqueness_keys:
+    - platform
+    - pincode
+    - keyword
+    - product_id
+    - scrape_ts
+
+analytics:
+  top_k_ranks: [3, 10, 20]
+  insights:
+    min_price_gap_pct: 5.0
+    min_brand_share_pct: 5.0
+    min_stockout_rate_pct: 10.0
+    min_sponsored_share_pct: 10.0
+    min_matched_skus: 2

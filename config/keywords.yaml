@@ -1,0 +1,12 @@
+# Search keywords to run per platform and location.
+# "liquid detergent" is required from Phase 1. Add/confirm any extra keywords
+# before Phase 2 full collection.
+
+keywords:
+  - term: "liquid detergent"
+    slug: "liquid_detergent"
+    enabled: true
+  # PLACEHOLDER: confirm if additional search keywords should be enabled:
+  # - term: "liquid laundry detergent"
+  #   slug: "liquid_laundry_detergent"
+  #   enabled: false

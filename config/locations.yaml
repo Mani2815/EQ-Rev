@@ -1,0 +1,69 @@
+# Verified delivery locations across the 5 target cities (2 pincodes/areas per city).
+# Coordinates and store serviceability were verified against Zepto's real location
+# autocomplete & store serviceability API via Playwright on 2026-11-26.
+
+locations:
+  - city: Bengaluru
+    pincode: "560034"
+    area: Koramangala
+    lat: 12.935809
+    lon: 77.626266
+    enabled: true
+  - city: Bengaluru
+    pincode: "560038"
+    area: Indiranagar
+    lat: 12.977788
+    lon: 77.635968
+    enabled: true
+
+  - city: Chennai
+    pincode: "600017"
+    area: T Nagar
+    lat: 13.044574
+    lon: 80.232421
+    enabled: true
+  - city: Chennai
+    pincode: "600040"
+    area: Anna Nagar
+    lat: 13.091662
+    lon: 80.211112
+    enabled: true
+
+  - city: Mumbai
+    pincode: "400050"
+    area: Bandra West
+    lat: 19.049602
+    lon: 72.829909
+    enabled: true
+  - city: Mumbai
+    pincode: "400076"
+    area: Powai
+    lat: 19.120101
+    lon: 72.917895
+    enabled: true
+
+  - city: Hyderabad
+    pincode: "500081"
+    area: Madhapur
+    lat: 17.435389
+    lon: 78.383502
+    enabled: true
+  - city: Hyderabad
+    pincode: "500034"
+    area: Banjara Hills
+    lat: 17.415938
+    lon: 78.43765
+    enabled: true
+
+  - city: Delhi
+    pincode: "110001"
+    area: Connaught Place
+    lat: 28.632692
+    lon: 77.217236
+    enabled: true
+  - city: Delhi
+    pincode: "110016"
+    area: Hauz Khas
+    lat: 28.545986
+    lon: 77.201422
+    enabled: true
