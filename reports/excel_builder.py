@@ -341,6 +341,14 @@ def _build_workbook_to_target(
         ("Unit Prices", "Unit prices: L and kg are separate", "decision_unit_prices"),
         ("City Brand", "Requested-city and brand observations", "decision_city_brand"),
         ("Opportunities", "Evidence-based commercial opportunities", "commercial_opportunities"),
+        ("Product Rankings", "Product source and UI-verified positions", "product_rankings"),
+        ("Brand Rank Visibility", "Brand ranking counts and eligible session visibility", "brand_rank_visibility"),
+        ("Ranking City", "Provisional rankings by requested city", "ranking_by_city"),
+        ("Ranking Platform", "Provisional rankings by platform", "ranking_by_platform"),
+        ("Sponsored Rankings", "Positively identified sponsored observations", "sponsored_rankings"),
+        ("Ranking Bands", "Provisional source positions by rank band", "ranking_bands"),
+        ("Cross Platform Rankings", "Comparable UI-verified rankings", "crossplatform_rankings"),
+        ("Ranking Findings", "Evidence-backed ranking findings", "ranking_insights"),
     ]:
         frame = analytics_tables.get(table, pd.DataFrame())
         if not frame.empty:

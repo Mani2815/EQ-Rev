@@ -34,21 +34,16 @@ def verified_session_visibility(df: pd.DataFrame) -> pd.DataFrame:
     session. A filtered or incomplete set cannot establish that denominator.
     """
     cols = ["platform", "brand", "top_k", "sessions_with_brand", "eligible_sessions", "visibility_pct", "status"]
-    required = set(SESSION) | {"capture_status", "ranking_verified", "ui_verified_rank", "brand"}
-    if df.empty or not required.issubset(df.columns): return pd.DataFrame(columns=cols)
-    data = df.copy(); data["ui_verified_rank"] = pd.to_numeric(data.ui_verified_rank, errors="coerce")
+    from analytics.ranking import product_rankings, _eligible_sessions
+    if df.empty: return pd.DataFrame(columns=cols)
+    products = product_rankings(df)
     records = []
-    for platform, platform_df in data.groupby("platform"):
-        brands = platform_df.brand.dropna().unique()
-        for k in (3, 10):
-            sessions = []
-            for _, group in platform_df.groupby(SESSION, dropna=False):
-                valid = group[group.ranking_verified.fillna(False) & group.ui_verified_rank.between(1, k)]
-                if group.capture_status.eq("complete").all() and valid.ui_verified_rank.mod(1).eq(0).all() and set(valid.ui_verified_rank.astype(int)) == set(range(1, k + 1)) and len(valid) == k:
-                    sessions.append(set(valid.brand.dropna()))
+    for platform, group in products.groupby("platform"):
+        for k in (3, 5, 10):
+            sessions = [brands for key, brands in _eligible_sessions(group, k) if key[0] == platform]
             if not sessions: continue
-            for brand in brands:
-                n = sum(brand in session for session in sessions)
+            for brand in group.brand.dropna().unique():
+                n = sum(str(brand) in session for session in sessions)
                 records.append(dict(platform=platform, brand=brand, top_k=k, sessions_with_brand=n, eligible_sessions=len(sessions), visibility_pct=round(100*n/len(sessions), 1), status="Verified"))
     return pd.DataFrame(records, columns=cols)
 

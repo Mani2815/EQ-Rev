@@ -18,6 +18,7 @@ from analytics.run_analyse import compute_all_analytics
 from analytics.decision_support import SESSION, decision_tables, commercial_opportunities
 from app.data_import import process_upload, read_upload
 from app.decision_views import decision_analysis
+from app.ranking_views import ranking_analysis
 from reports.excel_builder import build_excel_bytes
 from reports.word_builder import build_word_bytes
 from utils.config import load_settings, resolve_path
@@ -64,13 +65,17 @@ def analytics_for_selection(df: pd.DataFrame, settings: dict) -> dict[str, pd.Da
     if "commercial_opportunities" not in tables:
         from analytics.insights import recommendations_from_insights
         tables["commercial_opportunities"] = recommendations_from_insights(tables["insights"])
+    if not {"product_rankings", "brand_rank_visibility", "ranking_insights", "crossplatform_rankings"}.issubset(tables):
+        import analytics.ranking as ranking_module
+        ranking_module = importlib.reload(ranking_module)
+        tables.update(ranking_module.compute_ranking_tables(df))
     return tables
 
 
 @st.cache_data
 def read_csv(path: str, modified: float = 0) -> pd.DataFrame:
     source = Path(path)
-    return pd.read_csv(source, dtype={"pincode": str, "product_id": str}) if source.exists() else pd.DataFrame()
+    return pd.read_csv(source, dtype={"pincode": str, "confirmed_pincode": str, "product_id": str}) if source.exists() else pd.DataFrame()
 
 
 def load_file(path: Path) -> pd.DataFrame:
@@ -257,11 +262,14 @@ def platform_page(ctx: dict, platform: str) -> None:
         return
     coverage_notice(df)
     tables = analytics_for_selection(df, ctx["settings"])
+    st.subheader("Search ranking findings")
+    findings(tables["ranking_insights"])
     st.subheader("Key business findings")
     findings(tables["insights"])
     sessions = df.groupby(["city", "pincode", "keyword", "scrape_ts"], dropna=False).ngroups
     st.caption(f"Requested cities: {', '.join(sorted(df.city.dropna().astype(str).unique())) or 'Unknown'} · Requested PINs: {df.pincode.nunique()} · Capture sessions: {sessions} · UI rank verification: pending unless separately evidenced.")
     metrics([("Observations", f"{len(df):,}"), ("Brands", df.brand.nunique()), ("Sponsored markers", int(df.sponsored_status.eq("sponsored").sum())), ("Average selling price", money(df.price[df.price > 0].mean())), ("Verified UI ranks", int(df.ranking_verified.fillna(False).sum()))])
+    ranking_analysis(df, tables, platform)
     left, right = st.columns([3, 2])
     with left:
         st.subheader("Observed brand placements")
@@ -311,6 +319,9 @@ def comparison(ctx: dict) -> None:
     metrics([("Common observed brands", len(brand_sets["blinkit"] & brand_sets["zepto"])), ("Eligible matched products", len(matches)), ("Comparable cities", "N/A"), ("Median matched price gap", median)])
     st.subheader("Key Business Findings")
     findings(tables["insights"])
+    st.subheader("Search ranking findings")
+    findings(tables["ranking_insights"])
+    ranking_analysis(df, tables, "comparison")
     st.subheader("Explore a business question")
     decision_analysis(df, tables, "comparison")
     st.subheader("Commercial Opportunities")
@@ -394,7 +405,7 @@ def methodology(ctx: dict) -> None:
         return
     tables = analytics_for_selection(df, ctx["settings"])
     st.markdown("**Analytics — current filters**")
-    for title, name in [("Brand placements", "decision_placements"), ("Verified session visibility", "decision_verified_visibility"), ("Provisional rank bands", "decision_candidate_ranks"), ("Pricing", "pricing_brands"), ("Discounts", "decision_discounts"), ("Unit prices", "decision_unit_prices"), ("Sponsored analysis", "decision_sponsored"), ("City and brand coverage", "decision_city_brand"), ("Platform comparison", "crossplatform_matched_city"), ("Commercial opportunities", "commercial_opportunities"), ("Business findings", "insights")]:
+    for title, name in [("Product rankings", "product_rankings"), ("Brand rank visibility", "brand_rank_visibility"), ("Ranking by requested city", "ranking_by_city"), ("Ranking by platform", "ranking_by_platform"), ("Sponsored rankings", "sponsored_rankings"), ("Cross-platform verified rankings", "crossplatform_rankings"), ("Ranking findings", "ranking_insights"), ("Brand placements", "decision_placements"), ("Verified session visibility", "decision_verified_visibility"), ("Provisional rank bands", "decision_candidate_ranks"), ("Pricing", "pricing_brands"), ("Discounts", "decision_discounts"), ("Unit prices", "decision_unit_prices"), ("Sponsored analysis", "decision_sponsored"), ("City and brand coverage", "decision_city_brand"), ("Platform comparison", "crossplatform_matched_city"), ("Commercial opportunities", "commercial_opportunities"), ("Business findings", "insights")]:
         csv_download(f"{title} ({len(tables[name]):,} rows)", tables[name], f"{name}.csv", f"analytics_{name}")
     st.markdown("**Business reports — current filters**")
     st.caption("Reports use the filtered active dataset. Saved collection logs and dataset-wide quality checks are excluded from filtered reports to prevent scope confusion.")

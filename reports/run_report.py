@@ -27,7 +27,7 @@ def run_report(settings: dict[str, Any], project_root: Path) -> tuple[Path, Path
     if not clean_csv.exists():
         raise FileNotFoundError(f"Processed listings CSV missing: {clean_csv}. Run '--stage process' first.")
 
-    df_clean = pd.read_csv(clean_csv, dtype={"pincode": str, "product_id": str})
+    df_clean = pd.read_csv(clean_csv, dtype={"pincode": str, "confirmed_pincode": str, "product_id": str})
     if df_clean.empty:
         raise ValueError(f"Processed listings CSV is empty: {clean_csv}")
 

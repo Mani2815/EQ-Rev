@@ -162,7 +162,7 @@ def _build_document(
 
     sections = [
         ("4. Brand Visibility", "decision_placements", ["platform", "brand", "placements", "placement_share_pct", "sessions", "session_coverage_pct"]),
-        ("5. Search Ranking Evidence", "decision_verified_visibility", ["platform", "brand", "top_k", "sessions_with_brand", "eligible_sessions", "visibility_pct"]),
+        ("5. Search Ranking Evidence", "brand_rank_visibility", ["platform", "keyword", "brand", "observed_ranked_placements", "observed_top3", "observed_top5", "observed_top10", "eligible_sessions_top3", "visibility_top3_pct", "eligible_sessions_top10", "visibility_top10_pct", "verification_status"]),
         ("6. Pricing and Discounts", "decision_discounts", ["platform", "brand", "product_name", "pack_size_raw", "price", "mrp", "discount_pct"]),
         ("7. Unit Pricing (L and kg kept separate)", "decision_unit_prices", ["platform", "brand", "product_name", "standard_unit", "unit_price", "price"]),
         ("8. Sponsored Search Analysis", "decision_sponsored", ["platform", "brand", "sponsored_status", "placements"]),
@@ -181,6 +181,26 @@ def _build_document(
             doc.add_paragraph("No records available for this selection.")
         else:
             _add_dataframe_table(doc, table[[c for c in columns if c in table]], max_rows=15)
+
+    doc.add_heading("Search ranking details", level=1)
+    doc.add_paragraph("Source positions are provisional. Verified session visibility requires complete sessions and independently verified positions. Requested locations are not confirmed delivery locations.")
+    for label, name, cols in [
+        ("Product positions", "product_rankings", ["platform", "city", "pincode", "keyword", "scrape_ts", "product_name", "brand", "source_reported_rank", "ui_verified_rank", "rank_verification_status", "sponsored_status", "capture_status"]),
+        ("Source rank distribution", "ranking_bands", ["platform", "brand", "rank_band", "observations", "verification_status"]),
+        ("Sponsored product positions", "sponsored_rankings", ["platform", "city", "product_name", "brand", "source_reported_rank", "sponsored_status"]),
+        ("Comparable verified cross-platform ranks", "crossplatform_rankings", ["city", "confirmed_pincode", "keyword", "product_identity", "blinkit_ui_rank", "zepto_ui_rank", "rank_difference", "comparison_status"]),
+    ]:
+        doc.add_heading(label, level=2)
+        table = analytics_tables.get(name, pd.DataFrame())
+        if table.empty:
+            doc.add_paragraph("No eligible observations for this selection.")
+        else:
+            _add_dataframe_table(doc, table[[c for c in cols if c in table]], max_rows=10)
+    ranking_findings = analytics_tables.get("ranking_insights", pd.DataFrame())
+    if not ranking_findings.empty:
+        doc.add_heading("Ranking findings", level=2)
+        for _, row in ranking_findings.iterrows():
+            doc.add_paragraph(f"{row['finding']} Evidence: {row['supporting_metric']}. {row['limitation']}", style="List Bullet")
 
     doc.add_heading("12. Key Business Findings", level=1)
     insights_df = analytics_tables.get("insights", pd.DataFrame())

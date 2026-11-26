@@ -19,6 +19,7 @@ from analytics.locations import city_summary, location_price_variance, pincode_s
 from analytics.pricing import price_ladders, pricing_by_brand, pricing_by_pack_size
 from analytics.sponsored import ad_density_per_search, sponsored_by_brand_platform, sponsored_platform_summary
 from analytics.visibility import brand_visibility, organic_vs_sponsored_rank, rank_distribution, top3_dominance
+from analytics.ranking import compute_ranking_tables
 from utils.config import resolve_path
 from utils.logging_config import get_logger
 
@@ -52,6 +53,7 @@ def compute_all_analytics(df: pd.DataFrame, settings: dict[str, Any]) -> dict[st
     output.update({f"decision_{name}": table for name, table in decision.items()})
     output["insights"] = generate_insights(df, settings=settings, tables=decision, matches=output["crossplatform_matched_city"])
     output["commercial_opportunities"] = recommendations_from_insights(output["insights"])
+    output.update(compute_ranking_tables(df))
     return output
 
 
@@ -63,7 +65,7 @@ def run_analyse(settings: dict[str, Any], project_root: Path) -> dict[str, pd.Da
     if not clean_csv.exists():
         raise FileNotFoundError(f"Processed listings CSV not found: {clean_csv}. Run '--stage process' first.")
 
-    df = pd.read_csv(clean_csv, dtype={"pincode": str, "product_id": str})
+    df = pd.read_csv(clean_csv, dtype={"pincode": str, "confirmed_pincode": str, "product_id": str})
     if df.empty:
         raise ValueError(f"Processed listings CSV is empty: {clean_csv}")
 

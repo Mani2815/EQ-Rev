@@ -12,6 +12,7 @@ from etl.clean import clean_listings
 from etl.pack_size import apply_pack_size
 from etl.relevance import filter_relevant_detergents
 from etl.validate import run_dq_checks
+from etl.verification import attach_reviewed_evidence
 from utils.config import resolve_path
 from utils.logging_config import get_logger
 
@@ -36,11 +37,12 @@ def run_process(settings: dict[str, Any], project_root: Path) -> pd.DataFrame:
     if df_raw.empty:
         raise ValueError(f"Raw listings CSV is empty: {raw_csv}")
 
-    df = clean_listings(df_raw)
+    df = clean_listings(df_raw, project_root=project_root)
     # Collection status comes from the execution log, not an assumption based on
     # how many rows happened to parse.  Blocked sessions with preserved rows stay
     # partial; only logged success is a complete ranking session.
     log_csv = resolve_path(paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"), project_root)
+    log = pd.DataFrame()
     if log_csv.exists():
         log = pd.read_csv(log_csv, dtype={"pincode": str})
         log["scrape_ts"] = log["scrape_ts"].astype(str)
@@ -50,7 +52,7 @@ def run_process(settings: dict[str, Any], project_root: Path) -> pd.DataFrame:
         df = df.merge(log[keys + ["capture_status_logged"]], on=keys, how="left")
         df["capture_status"] = df["capture_status_logged"].fillna(df["capture_status"])
         df = df.drop(columns="capture_status_logged")
-        df["ranking_verified"] = False
+    df = attach_reviewed_evidence(df, project_root, log)
     df = apply_pack_size(df)
     df = normalize_brands(df, config_dir=project_root / "config", unmapped_csv_path=unmapped_csv)
     df_clean, _ = filter_relevant_detergents(df, removed_csv_path=removed_csv)

@@ -134,14 +134,18 @@ def _extract_blinkit_rows(
         ) else None
 
         rank_val = ca.get("product_position")
-        if rank_val is None:
-            logger.warning("Skipping Blinkit snippet missing product_position in %s", meta["raw_json_file"])
-            continue
+        try:
+            value = float(rank_val) if rank_val is not None else float("nan")
+            source_rank = int(value) if value > 0 and value.is_integer() else None
+        except (TypeError, ValueError, OverflowError):
+            source_rank = None
+        if source_rank is None:
+            logger.warning("Blinkit product has no valid source position in %s", meta["raw_json_file"])
 
         rows.append(
             {
                 **meta,
-                "rank": int(rank_val),
+                "rank": source_rank,
                 "product_id": str(product_id),
                 "product_name": product_name,
                 "brand_raw": brand_raw if brand_raw is not None else "",
@@ -226,14 +230,18 @@ def _extract_zepto_rows(
             pos = item.get("position")
             if pos is None:
                 pos = item.get("index")
-            if pos is None:
-                logger.warning("Skipping Zepto item missing position/index in %s", meta["raw_json_file"])
-                continue
+            try:
+                value = float(pos) if pos is not None else float("nan")
+                source_rank = int(value) + 1 if value >= 0 and value.is_integer() else None
+            except (TypeError, ValueError, OverflowError):
+                source_rank = None
+            if source_rank is None:
+                logger.warning("Zepto product has no valid source position/index in %s", meta["raw_json_file"])
 
             rows.append(
                 {
                     **meta,
-                    "rank": int(pos) + 1,
+                    "rank": source_rank,
                     "product_id": str(product_id),
                     "product_name": product_name,
                     "brand_raw": brand_raw if brand_raw is not None else "",

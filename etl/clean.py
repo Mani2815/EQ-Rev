@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -67,7 +68,7 @@ def extract_variant(product_name: Any) -> str:
     return "general"
 
 
-def clean_listings(df_raw: pd.DataFrame) -> pd.DataFrame:
+def clean_listings(df_raw: pd.DataFrame, project_root: Path | None = None) -> pd.DataFrame:
     """Clean raw listings, preserve out-of-stock rows, deduplicate, and compute base derived fields."""
     logger = get_logger("etl.clean")
     if df_raw.empty:
@@ -96,8 +97,22 @@ def clean_listings(df_raw: pd.DataFrame) -> pd.DataFrame:
     df["mrp"] = df["mrp"].apply(_parse_numeric_price)
     df["rank"] = pd.to_numeric(df["rank"], errors="coerce")
     df["source_reported_rank"] = df["rank"]
-    df["ui_verified_rank"] = np.nan
-    df["rank_verification_status"] = "pending"
+    # A raw assertion alone is not evidence. Preserve explicitly reviewed UI
+    # ranks only when their referenced evidence file exists inside the project.
+    asserted_ui = pd.to_numeric(df.get("ui_verified_rank", pd.Series(np.nan, index=df.index)), errors="coerce")
+    asserted_flag = df.get("ranking_verified", pd.Series(False, index=df.index)).apply(_parse_bool)
+    evidence = df.get("ui_rank_evidence", pd.Series("", index=df.index)).fillna("").astype(str).str.strip()
+    def evidence_exists(value: str) -> bool:
+        if project_root is None or not value:
+            return False
+        root = project_root.resolve()
+        path = (root / value).resolve()
+        return path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0
+    eligible_ui = asserted_flag & asserted_ui.gt(0) & asserted_ui.mod(1).eq(0) & evidence.map(evidence_exists)
+    df["ui_rank_evidence"] = evidence
+    df["ui_verified_rank"] = asserted_ui.where(eligible_ui)
+    df["rank_verification_status"] = np.where(eligible_ui, "verified", "pending")
+    df["ranking_verified"] = eligible_ui
     df["requested_pincode"] = df["pincode"]
     df["confirmed_pincode"] = pd.NA
     df["location_verification_status"] = "unverified"
@@ -128,7 +143,6 @@ def clean_listings(df_raw: pd.DataFrame) -> pd.DataFrame:
         df["capture_status"] = "partial"
     df["capture_status"] = df["capture_status"].fillna("partial").astype(str).str.lower()
     df.loc[~df["capture_status"].isin(["complete", "partial", "blocked", "failed", "not_collected"]), "capture_status"] = "partial"
-    df["ranking_verified"] = False
 
     # Discount percentage: (mrp - price) / mrp * 100 when mrp > 0 and price is valid
     df["discount_pct"] = np.where(
