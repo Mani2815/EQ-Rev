@@ -11,7 +11,7 @@ def test_matching_city_and_area_pass_without_claiming_pin_verification():
     assert _verify_delivery_address("Delivery in 12 minutes | T Nagar, Chennai, Tamil Nadu", "Chennai", "T Nagar", "600017") is None
 
 
-@pytest.mark.parametrize("address", ["", "Indiranagar, Bengaluru, Karnataka 560038", "T Nagar, Chennai 600040", "Not serviceable in T Nagar, Chennai"])
+@pytest.mark.parametrize("address", ["", "Indiranagar, Bengaluru, Karnataka 560038", "T Nagar, Chennai 600040", "Not serviceable in T Nagar, Chennai", "T Nagar, Chennai, Bengaluru 600017"])
 def test_missing_wrong_or_unserviceable_location_rejected(address):
     with pytest.raises(ValueError, match="verification failed"):
         _verify_delivery_address(address, "Chennai", "T Nagar", "600017")

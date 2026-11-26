@@ -53,6 +53,11 @@ def _verify_delivery_address(address: str, city: str, area: str, pincode: str) -
         raise ValueError("Delivery location verification failed: address is not serviceable")
     if f" {expected_city} " not in f" {text} " or f" {expected_area} " not in f" {text} ":
         raise ValueError("Delivery location verification failed: visible address does not match the requested city and area")
+    other_cities = {"bengaluru", "bangalore", "chennai", "delhi", "hyderabad", "mumbai"} - {expected_city}
+    if expected_city in {"bengaluru", "bangalore"}:
+        other_cities -= {"bengaluru", "bangalore"}
+    if any(f" {other} " in f" {text} " for other in other_cities):
+        raise ValueError("Delivery location verification failed: visible address contains a conflicting city")
     displayed_pins = re.findall(r"(?<!\d)\d{6}(?!\d)", address)
     if displayed_pins and any(pin != str(pincode) for pin in displayed_pins):
         raise ValueError("Delivery location verification failed: displayed PIN differs from the requested PIN")
