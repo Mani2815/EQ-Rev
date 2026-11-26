@@ -19,6 +19,8 @@ logs/*.log.*
 # Raw captured payloads and generated outputs (keep directory structure via .gitkeep)
 data/raw_json/*
 !data/raw_json/.gitkeep
+data/imports/
+logs/screenshots/
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
