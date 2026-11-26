@@ -7,6 +7,10 @@ __pycache__/
 .venv/
 venv/
 
+# Environments & secrets
+.env
+.env.*
+
 # OS & Editor
 .DS_Store
 .vscode/
@@ -16,13 +20,25 @@ venv/
 logs/*.log
 logs/*.log.*
 
-# Raw captured payloads and generated outputs (keep directory structure via .gitkeep)
+# Raw captured payloads, private verification evidence, and untrusted captures
 data/raw_json/*
 !data/raw_json/.gitkeep
 data/imports/
 data/verification/
 logs/screenshots/
+*.har
+*cookies*
+
+# Raw and processed data exclusions (allow only reviewed deployment CSV artifacts)
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/raw_listings.csv
+
 data/processed/*
 !data/processed/.gitkeep
+!data/processed/listings_clean.csv
+!data/processed/dq_report.csv
+!data/processed/collection_log.csv
+!data/processed/analytics/
+data/processed/analytics/*
+!data/processed/analytics/*.csv

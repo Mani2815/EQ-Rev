@@ -1,0 +1,33 @@
+check_category,check_name,total_count,passed_count,failed_count,pass_pct,status,details
+completeness,not_null:product_id,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:product_name,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:brand,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:price,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:mrp,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:pack_size_raw,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:volume_ml,232,232,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:pack_count,613,587,26,95.76,WARN,null_pct=4.24%; applicable records only
+completeness,not_null:price_per_litre,232,232,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:in_stock,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:is_sponsored,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:rank,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+completeness,not_null:raw_json_file,613,613,0,100.0,PASS,null_pct=0.0%; applicable records only
+validity,price >= 0.01,613,613,0,100.0,PASS,
+validity,price <= mrp,613,613,0,100.0,PASS,
+validity,"discount_pct in [0.0, 90.0]",613,613,0,100.0,PASS,
+evidence_quality,missing_product_name,613,613,0,100.0,PASS,Rows without a display product name
+evidence_quality,missing_mrp,613,613,0,100.0,PASS,MRP may be unavailable in a source response
+evidence_quality,unparsed_or_ambiguous_quantity,613,587,26,95.76,WARN,Unit pricing is excluded for these rows
+evidence_quality,missing_capture_timestamp,613,613,0,100.0,PASS,Source-observed timestamp missing
+evidence_quality,unknown_sponsored_status,613,11,602,1.79,WARN,Unknown is not counted as organic
+evidence_quality,verified_ranking,613,0,613,0.0,WARN,Partial sessions cannot support confirmed visibility metrics
+traceability,raw_json_file_exists_on_disk,613,613,0,100.0,PASS,"unique_raw_files=25, missing=0"
+uniqueness,"unique_on(platform,pincode,keyword,product_id,scrape_ts)",613,613,0,100.0,PASS,duplicate_rows=0
+consistency,pack_size_consistent_per_product_across_locations,111,111,0,100.0,PASS,inconsistent_products=0
+brand_coverage,brand_map_yaml_coverage,613,613,0,100.0,PASS,unmapped_brands=0
+coverage_matrix,blinkit:Bengaluru,52,52,0,100.0,INFO,"pincodes=2, skus=33, in_stock=100.0%, sponsored=21.2%, pack_parsed=100.0%"
+coverage_matrix,zepto:Bengaluru,112,112,0,100.0,INFO,"pincodes=2, skus=62, in_stock=100.0%, sponsored=0.0%, pack_parsed=96.4%"
+coverage_matrix,zepto:Chennai,118,118,0,100.0,INFO,"pincodes=2, skus=61, in_stock=100.0%, sponsored=0.0%, pack_parsed=96.6%"
+coverage_matrix,zepto:Delhi,95,95,0,100.0,INFO,"pincodes=2, skus=61, in_stock=100.0%, sponsored=0.0%, pack_parsed=95.8%"
+coverage_matrix,zepto:Hyderabad,120,120,0,100.0,INFO,"pincodes=2, skus=63, in_stock=100.0%, sponsored=0.0%, pack_parsed=95.0%"
+coverage_matrix,zepto:Mumbai,116,116,0,100.0,INFO,"pincodes=2, skus=62, in_stock=100.0%, sponsored=0.0%, pack_parsed=93.1%"

@@ -1,0 +1,35 @@
+platform,brand,placements,placement_share_pct,sessions,session_coverage_pct,rank_status
+blinkit,Surf Excel,12,23.1,2,100.0,Provisional
+blinkit,Beco,6,11.5,2,100.0,Provisional
+blinkit,Godrej Fab,4,7.7,2,100.0,Provisional
+blinkit,Koparo Clean,4,7.7,2,100.0,Provisional
+blinkit,More Light,4,7.7,2,100.0,Provisional
+blinkit,Rin,4,7.7,2,100.0,Provisional
+blinkit,Ghadi,3,5.8,2,100.0,Provisional
+blinkit,Tide,3,5.8,2,100.0,Provisional
+blinkit,Wipro Safewash,3,5.8,2,100.0,Provisional
+blinkit,Ariel,2,3.8,1,50.0,Provisional
+blinkit,Godrej Genteel,2,3.8,2,100.0,Provisional
+blinkit,Born Good,1,1.9,1,50.0,Provisional
+blinkit,Godrej Ezee,1,1.9,1,50.0,Provisional
+blinkit,IFB Essentials,1,1.9,1,50.0,Provisional
+blinkit,SaveMore,1,1.9,1,50.0,Provisional
+blinkit,Ujala,1,1.9,1,50.0,Provisional
+zepto,Surf Excel,114,20.3,10,100.0,Provisional
+zepto,Ariel,109,19.4,10,100.0,Provisional
+zepto,Beco,56,10.0,10,100.0,Provisional
+zepto,Rin,47,8.4,10,100.0,Provisional
+zepto,Godrej Fab,39,7.0,10,100.0,Provisional
+zepto,Tide,39,7.0,10,100.0,Provisional
+zepto,Wipro Safewash,36,6.4,10,100.0,Provisional
+zepto,Ghadi,22,3.9,8,80.0,Provisional
+zepto,Henko,22,3.9,10,100.0,Provisional
+zepto,Godrej Genteel,17,3.0,9,90.0,Provisional
+zepto,More Light,13,2.3,10,100.0,Provisional
+zepto,Godrej Ezee,11,2.0,9,90.0,Provisional
+zepto,Mr. White,10,1.8,10,100.0,Provisional
+zepto,Ujala,9,1.6,5,50.0,Provisional
+zepto,Koparo Clean,8,1.4,6,60.0,Provisional
+zepto,Qssiy,6,1.1,4,40.0,Provisional
+zepto,IFB Essentials,2,0.4,2,20.0,Provisional
+zepto,Moon & Mount,1,0.2,1,10.0,Provisional

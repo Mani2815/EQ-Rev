@@ -1,0 +1,93 @@
+platform,city,brand,placements
+blinkit,Bengaluru,Ariel,2
+blinkit,Bengaluru,Beco,6
+blinkit,Bengaluru,Born Good,1
+blinkit,Bengaluru,Ghadi,3
+blinkit,Bengaluru,Godrej Ezee,1
+blinkit,Bengaluru,Godrej Fab,4
+blinkit,Bengaluru,Godrej Genteel,2
+blinkit,Bengaluru,IFB Essentials,1
+blinkit,Bengaluru,Koparo Clean,4
+blinkit,Bengaluru,More Light,4
+blinkit,Bengaluru,Rin,4
+blinkit,Bengaluru,SaveMore,1
+blinkit,Bengaluru,Surf Excel,12
+blinkit,Bengaluru,Tide,3
+blinkit,Bengaluru,Ujala,1
+blinkit,Bengaluru,Wipro Safewash,3
+zepto,Bengaluru,Ariel,22
+zepto,Bengaluru,Beco,9
+zepto,Bengaluru,Ghadi,5
+zepto,Bengaluru,Godrej Ezee,1
+zepto,Bengaluru,Godrej Fab,8
+zepto,Bengaluru,Godrej Genteel,4
+zepto,Bengaluru,Henko,3
+zepto,Bengaluru,Koparo Clean,1
+zepto,Bengaluru,More Light,2
+zepto,Bengaluru,Mr. White,2
+zepto,Bengaluru,Qssiy,4
+zepto,Bengaluru,Rin,9
+zepto,Bengaluru,Surf Excel,23
+zepto,Bengaluru,Tide,9
+zepto,Bengaluru,Ujala,4
+zepto,Bengaluru,Wipro Safewash,6
+zepto,Chennai,Ariel,21
+zepto,Chennai,Beco,16
+zepto,Chennai,Godrej Ezee,2
+zepto,Chennai,Godrej Fab,8
+zepto,Chennai,Godrej Genteel,4
+zepto,Chennai,Henko,7
+zepto,Chennai,Koparo Clean,4
+zepto,Chennai,More Light,2
+zepto,Chennai,Mr. White,2
+zepto,Chennai,Rin,10
+zepto,Chennai,Surf Excel,23
+zepto,Chennai,Tide,9
+zepto,Chennai,Wipro Safewash,10
+zepto,Delhi,Ariel,19
+zepto,Delhi,Beco,10
+zepto,Delhi,Ghadi,5
+zepto,Delhi,Godrej Ezee,2
+zepto,Delhi,Godrej Fab,7
+zepto,Delhi,Godrej Genteel,2
+zepto,Delhi,Henko,5
+zepto,Delhi,Koparo Clean,2
+zepto,Delhi,More Light,3
+zepto,Delhi,Mr. White,2
+zepto,Delhi,Qssiy,1
+zepto,Delhi,Rin,8
+zepto,Delhi,Surf Excel,17
+zepto,Delhi,Tide,6
+zepto,Delhi,Ujala,1
+zepto,Delhi,Wipro Safewash,5
+zepto,Hyderabad,Ariel,26
+zepto,Hyderabad,Beco,13
+zepto,Hyderabad,Ghadi,6
+zepto,Hyderabad,Godrej Ezee,2
+zepto,Hyderabad,Godrej Fab,8
+zepto,Hyderabad,Godrej Genteel,4
+zepto,Hyderabad,Henko,3
+zepto,Hyderabad,Koparo Clean,1
+zepto,Hyderabad,More Light,2
+zepto,Hyderabad,Mr. White,2
+zepto,Hyderabad,Rin,10
+zepto,Hyderabad,Surf Excel,23
+zepto,Hyderabad,Tide,8
+zepto,Hyderabad,Ujala,4
+zepto,Hyderabad,Wipro Safewash,8
+zepto,Mumbai,Ariel,21
+zepto,Mumbai,Beco,8
+zepto,Mumbai,Ghadi,6
+zepto,Mumbai,Godrej Ezee,4
+zepto,Mumbai,Godrej Fab,8
+zepto,Mumbai,Godrej Genteel,3
+zepto,Mumbai,Henko,4
+zepto,Mumbai,IFB Essentials,2
+zepto,Mumbai,Moon & Mount,1
+zepto,Mumbai,More Light,4
+zepto,Mumbai,Mr. White,2
+zepto,Mumbai,Qssiy,1
+zepto,Mumbai,Rin,10
+zepto,Mumbai,Surf Excel,28
+zepto,Mumbai,Tide,7
+zepto,Mumbai,Wipro Safewash,7

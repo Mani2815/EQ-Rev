@@ -1,0 +1,35 @@
+platform,brand,unique_skus,total_listings,in_stock_listings,oos_listings,pack_sizes_count,variants_count,is_private_label,in_stock_pct
+blinkit,Surf Excel,6,12,12,0,4,3,False,100.0
+blinkit,Beco,4,6,6,0,3,3,False,100.0
+blinkit,Koparo Clean,3,4,4,0,3,1,False,100.0
+blinkit,Godrej Fab,2,4,4,0,2,1,False,100.0
+blinkit,More Light,2,4,4,0,2,1,False,100.0
+blinkit,Rin,2,4,4,0,2,1,False,100.0
+blinkit,Ghadi,2,3,3,0,2,1,False,100.0
+blinkit,Tide,2,3,3,0,2,1,False,100.0
+blinkit,Wipro Safewash,2,3,3,0,1,2,False,100.0
+blinkit,Ariel,2,2,2,0,2,2,False,100.0
+blinkit,Godrej Genteel,1,2,2,0,1,1,False,100.0
+blinkit,Born Good,1,1,1,0,1,1,False,100.0
+blinkit,Godrej Ezee,1,1,1,0,1,1,False,100.0
+blinkit,IFB Essentials,1,1,1,0,1,1,False,100.0
+blinkit,SaveMore,1,1,1,0,1,1,False,100.0
+blinkit,Ujala,1,1,1,0,1,1,False,100.0
+zepto,Ariel,16,109,109,0,7,2,False,100.0
+zepto,Surf Excel,15,114,114,0,7,3,False,100.0
+zepto,Beco,8,56,56,0,4,3,False,100.0
+zepto,Rin,5,47,47,0,4,2,False,100.0
+zepto,Tide,5,39,39,0,4,1,False,100.0
+zepto,Wipro Safewash,5,36,36,0,4,3,False,100.0
+zepto,Godrej Fab,4,39,39,0,2,2,False,100.0
+zepto,Henko,4,22,22,0,2,2,False,100.0
+zepto,Ujala,4,9,9,0,2,2,False,100.0
+zepto,Ghadi,3,22,22,0,3,1,False,100.0
+zepto,Godrej Genteel,2,17,17,0,1,2,False,100.0
+zepto,More Light,2,13,13,0,2,1,False,100.0
+zepto,Godrej Ezee,2,11,11,0,2,1,False,100.0
+zepto,Koparo Clean,2,8,8,0,2,1,False,100.0
+zepto,Qssiy,2,6,6,0,1,2,False,100.0
+zepto,Mr. White,1,10,10,0,1,1,False,100.0
+zepto,IFB Essentials,1,2,2,0,1,1,False,100.0
+zepto,Moon & Mount,1,1,1,0,1,1,False,100.0

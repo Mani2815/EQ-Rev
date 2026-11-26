@@ -1,0 +1,54 @@
+platform,brand,variant,unique_skus,listings,avg_price_per_litre
+blinkit,Ariel,front_load,1,1,
+blinkit,Ariel,top_load,1,1,
+blinkit,Beco,front_load,1,1,157.0
+blinkit,Beco,general,1,1,89.6
+blinkit,Beco,top_load,2,4,146.42
+blinkit,Born Good,general,1,1,133.0
+blinkit,Ghadi,general,2,3,110.17
+blinkit,Godrej Ezee,general,1,1,
+blinkit,Godrej Fab,top_load,2,4,
+blinkit,Godrej Genteel,top_load,1,2,
+blinkit,IFB Essentials,front_load,1,1,368.18
+blinkit,Koparo Clean,general,3,4,356.44
+blinkit,More Light,general,2,4,90.4
+blinkit,Rin,top_load,2,4,
+blinkit,SaveMore,general,1,1,91.8
+blinkit,Surf Excel,front_load,1,2,
+blinkit,Surf Excel,general,1,2,205.0
+blinkit,Surf Excel,top_load,4,8,235.0
+blinkit,Tide,general,2,3,
+blinkit,Ujala,top_load,1,1,129.0
+blinkit,Wipro Safewash,front_load,1,1,138.33
+blinkit,Wipro Safewash,top_load,1,2,112.22
+zepto,Ariel,front_load,8,49,
+zepto,Ariel,top_load,8,60,
+zepto,Beco,front_load,3,22,159.36
+zepto,Beco,general,1,8,89.57
+zepto,Beco,top_load,4,26,140.15
+zepto,Ghadi,general,3,22,101.38
+zepto,Godrej Ezee,general,2,11,
+zepto,Godrej Fab,front_load,2,19,
+zepto,Godrej Fab,general,2,20,
+zepto,Godrej Genteel,front_load,1,8,
+zepto,Godrej Genteel,top_load,1,9,
+zepto,Henko,front_load,2,10,147.66
+zepto,Henko,top_load,2,12,140.14
+zepto,IFB Essentials,front_load,1,2,
+zepto,Koparo Clean,general,2,8,178.08
+zepto,Moon & Mount,general,1,1,82.2
+zepto,More Light,general,2,13,105.19
+zepto,Mr. White,general,1,10,96.0
+zepto,Qssiy,front_load,1,3,73.6
+zepto,Qssiy,general,1,3,73.6
+zepto,Rin,front_load,2,17,111.5
+zepto,Rin,top_load,3,30,
+zepto,Surf Excel,front_load,5,44,228.29
+zepto,Surf Excel,general,5,24,203.62
+zepto,Surf Excel,top_load,5,46,234.75
+zepto,Tide,general,5,39,
+zepto,Ujala,front_load,2,2,158.0
+zepto,Ujala,top_load,2,7,116.14
+zepto,Wipro Safewash,front_load,2,18,131.1
+zepto,Wipro Safewash,general,1,2,
+zepto,Wipro Safewash,top_load,2,16,

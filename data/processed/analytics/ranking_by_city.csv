@@ -1,0 +1,93 @@
+platform,city,keyword,brand,observations,ranked_observations,observed_top3,observed_top5,observed_top10,candidate_average_rank,candidate_median_rank,candidate_best_rank,verified_rank_count,verified_average_rank,verified_median_rank,verified_best_rank,verification_status
+blinkit,Bengaluru,liquid detergent,Ariel,2,2,0.0,0.0,0.0,32.5,32.5,30,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Beco,6,6,0.0,0.0,2.0,20.0,17.0,8,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Born Good,1,1,0.0,0.0,0.0,21.0,21.0,21,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Ghadi,3,3,0.0,0.0,2.0,12.666666666666666,7.0,6,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Godrej Ezee,1,1,0.0,0.0,0.0,13.0,13.0,13,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Godrej Fab,4,4,2.0,2.0,3.0,6.25,6.0,2,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Godrej Genteel,2,2,0.0,0.0,0.0,25.5,25.5,24,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,IFB Essentials,1,1,0.0,0.0,0.0,34.0,34.0,34,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Koparo Clean,4,4,0.0,0.0,0.0,23.75,24.0,16,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,More Light,4,4,0.0,2.0,4.0,5.25,5.0,4,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Rin,4,4,2.0,2.0,4.0,6.0,6.0,3,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,SaveMore,1,1,0.0,0.0,0.0,26.0,26.0,26,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Surf Excel,12,12,2.0,4.0,4.0,11.75,12.0,1,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Tide,3,3,0.0,0.0,0.0,19.0,19.0,16,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Ujala,1,1,0.0,0.0,0.0,29.0,29.0,29,0,,,,Provisional source positions; requested location
+blinkit,Bengaluru,liquid detergent,Wipro Safewash,3,3,0.0,0.0,0.0,26.0,23.0,22,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Ariel,22,22,0.0,0.0,0.0,34.77272727272727,36.5,13,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Beco,9,9,0.0,0.0,2.0,26.77777777777778,29.0,6,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Ghadi,5,5,2.0,2.0,2.0,22.0,25.0,3,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Godrej Ezee,1,1,0.0,0.0,0.0,43.0,43.0,43,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Godrej Fab,8,8,2.0,2.0,3.0,19.875,16.0,1,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Godrej Genteel,4,4,0.0,0.0,0.0,41.75,42.0,26,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Henko,3,3,0.0,0.0,0.0,49.666666666666664,53.0,42,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Koparo Clean,1,1,0.0,0.0,0.0,49.0,49.0,49,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,More Light,2,2,0.0,2.0,2.0,4.0,4.0,4,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Mr. White,2,2,0.0,2.0,2.0,5.0,5.0,5,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Qssiy,4,4,0.0,0.0,0.0,53.75,54.0,52,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Rin,9,9,2.0,2.0,4.0,16.11111111111111,19.0,2,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Surf Excel,23,23,0.0,0.0,1.0,28.73913043478261,34.0,8,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Tide,9,9,0.0,0.0,2.0,14.666666666666666,16.0,7,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Ujala,4,4,0.0,0.0,0.0,53.0,52.5,50,0,,,,Provisional source positions; requested location
+zepto,Bengaluru,liquid detergent,Wipro Safewash,6,6,0.0,0.0,2.0,29.5,33.0,8,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Ariel,21,21,0.0,0.0,0.0,37.38095238095238,37.0,14,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Beco,16,16,0.0,0.0,2.0,37.25,37.0,9,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Godrej Ezee,2,2,0.0,0.0,0.0,53.0,53.0,53,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Godrej Fab,8,8,2.0,2.0,4.0,19.0,12.5,1,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Godrej Genteel,4,4,0.0,0.0,0.0,36.5,37.0,23,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Henko,7,7,0.0,0.0,0.0,44.57142857142857,43.0,30,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Koparo Clean,4,4,0.0,0.0,0.0,52.75,52.5,48,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,More Light,2,2,0.0,2.0,2.0,4.0,4.0,4,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Mr. White,2,2,2.0,2.0,2.0,3.0,3.0,3,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Rin,10,10,2.0,2.0,4.0,13.0,11.0,2,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Surf Excel,23,23,0.0,0.0,2.0,31.26086956521739,36.0,10,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Tide,9,9,0.0,0.0,2.0,14.88888888888889,18.0,7,0,,,,Provisional source positions; requested location
+zepto,Chennai,liquid detergent,Wipro Safewash,10,10,0.0,2.0,2.0,29.2,26.0,5,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Ariel,19,19,0.0,0.0,2.0,32.05263157894737,37.0,7,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Beco,10,10,0.0,0.0,1.0,27.2,24.0,10,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Ghadi,5,5,2.0,2.0,4.0,9.4,9.0,2,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Godrej Ezee,2,2,0.0,0.0,0.0,45.5,45.5,42,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Godrej Fab,7,7,2.0,4.0,4.0,14.285714285714286,5.0,1,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Godrej Genteel,2,2,0.0,0.0,0.0,36.5,36.5,16,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Henko,5,5,0.0,0.0,0.0,44.6,43.0,37,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Koparo Clean,2,2,0.0,0.0,0.0,47.0,47.0,43,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,More Light,3,3,0.0,0.0,0.0,44.666666666666664,45.0,36,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Mr. White,2,2,0.0,0.0,0.0,51.5,51.5,47,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Qssiy,1,1,0.0,0.0,0.0,58.0,58.0,58,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Rin,8,8,0.0,2.0,6.0,12.125,7.0,4,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Surf Excel,17,17,0.0,0.0,1.0,22.88235294117647,19.0,7,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Tide,6,6,0.0,0.0,0.0,27.5,34.5,12,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Ujala,1,1,0.0,0.0,0.0,40.0,40.0,40,0,,,,Provisional source positions; requested location
+zepto,Delhi,liquid detergent,Wipro Safewash,5,5,2.0,2.0,2.0,24.0,30.0,3,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Ariel,26,26,0.0,0.0,0.0,35.65384615384615,35.0,12,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Beco,13,13,0.0,0.0,0.0,33.61538461538461,37.0,14,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Ghadi,6,6,0.0,0.0,2.0,28.166666666666668,26.0,7,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Godrej Ezee,2,2,0.0,0.0,0.0,57.5,57.5,57,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Godrej Fab,8,8,2.0,2.0,2.0,19.875,16.0,1,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Godrej Genteel,4,4,0.0,0.0,0.0,38.25,38.0,29,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Henko,3,3,0.0,0.0,0.0,52.333333333333336,49.0,48,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Koparo Clean,1,1,0.0,0.0,0.0,56.0,56.0,56,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,More Light,2,2,2.0,2.0,2.0,3.0,3.0,3,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Mr. White,2,2,0.0,2.0,2.0,4.0,4.0,4,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Rin,10,10,2.0,2.0,4.0,16.2,16.0,2,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Surf Excel,23,23,0.0,0.0,2.0,32.04347826086956,34.0,9,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Tide,8,8,0.0,0.0,4.0,13.75,14.5,6,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Ujala,4,4,0.0,0.0,0.0,57.25,57.5,55,0,,,,Provisional source positions; requested location
+zepto,Hyderabad,liquid detergent,Wipro Safewash,8,8,0.0,2.0,2.0,29.375,34.0,5,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Ariel,21,21,0.0,0.0,2.0,35.857142857142854,33.0,8,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Beco,8,8,0.0,2.0,2.0,18.75,21.5,5,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Ghadi,6,6,0.0,0.0,0.0,28.666666666666668,29.0,12,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Godrej Ezee,4,4,0.0,0.0,0.0,54.75,54.5,53,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Godrej Fab,8,8,2.0,2.0,4.0,20.875,16.0,1,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Godrej Genteel,3,3,0.0,0.0,0.0,28.666666666666668,18.0,18,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Henko,4,4,0.0,0.0,0.0,54.5,54.5,51,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,IFB Essentials,2,2,0.0,0.0,0.0,60.0,60.0,60,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Moon & Mount,1,1,0.0,0.0,0.0,58.0,58.0,58,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,More Light,4,4,2.0,2.0,4.0,4.5,4.5,3,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Mr. White,2,2,0.0,0.0,0.0,13.0,13.0,13,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Qssiy,1,1,0.0,0.0,0.0,52.0,52.0,52,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Rin,10,10,2.0,4.0,6.0,16.1,9.0,2,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Surf Excel,28,28,0.0,0.0,2.0,32.92857142857143,37.0,7,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Tide,7,7,0.0,0.0,0.0,22.428571428571427,21.0,15,0,,,,Provisional source positions; requested location
+zepto,Mumbai,liquid detergent,Wipro Safewash,7,7,0.0,0.0,0.0,36.285714285714285,43.0,16,0,,,,Provisional source positions; requested location

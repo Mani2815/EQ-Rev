@@ -10,7 +10,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
+DATASET_PATH = ROOT / "data" / "processed" / "listings_clean.csv"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -431,15 +432,21 @@ def main() -> None:
     st.set_page_config(page_title="Detergent Intelligence", page_icon="🟠", layout="wide")
     settings = load_settings(ROOT / "config/settings.yaml")
     paths = settings.get("paths", {})
+    clean_path = resolve_path(paths.get("clean_listings_csv", DATASET_PATH), ROOT)
     get = lambda key, default: load_file(resolve_path(paths.get(key, default), ROOT))
-    saved = {"df": get("clean_listings_csv", "data/processed/listings_clean.csv"), "raw": get("raw_listings_csv", "data/raw/raw_listings.csv"), "dq": get("dq_report_csv", "data/processed/dq_report.csv"), "log": get("collection_log_csv", "data/processed/collection_log.csv"), "settings": settings, "imported": False}
+    saved = {"df": load_file(clean_path), "raw": get("raw_listings_csv", "data/raw/raw_listings.csv"), "dq": get("dq_report_csv", "data/processed/dq_report.csv"), "log": get("collection_log_csv", "data/processed/collection_log.csv"), "settings": settings, "imported": False}
     imported = st.session_state.get("active_import")
     ctx = {**saved, **({"df": imported["df"], "raw": imported["raw"], "imported": True} if imported else {})}
     st.sidebar.title("Detergent Intelligence")
     st.sidebar.caption(f"Active dataset: {'session import' if imported else 'saved observations'} · {len(ctx['df']):,} processed rows")
     st.sidebar.caption("Source ranks and requested locations may be unverified.")
     if ctx["df"].empty:
-        st.error("No processed dataset was found. Run the offline pipeline first.")
+        if not imported and not clean_path.exists():
+            st.error(f"No processed dataset was found at `{clean_path}` (missing file). Run the offline pipeline or include the processed CSV in Git.")
+        elif not imported:
+            st.error(f"No processed dataset was loaded from `{clean_path}` (file is empty or contains 0 observations).")
+        else:
+            st.error("No processed dataset was found in the active session.")
         return
     pages = [
         st.Page(lambda: explorer(ctx), title="Data Explorer", url_path="explorer"),

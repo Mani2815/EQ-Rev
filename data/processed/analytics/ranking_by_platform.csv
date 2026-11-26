@@ -1,0 +1,35 @@
+platform,keyword,brand,observations,ranked_observations,observed_top3,observed_top5,observed_top10,candidate_average_rank,candidate_median_rank,candidate_best_rank,verified_rank_count,verified_average_rank,verified_median_rank,verified_best_rank,verification_status
+blinkit,liquid detergent,Ariel,2,2,0.0,0.0,0.0,32.5,32.5,30,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Beco,6,6,0.0,0.0,2.0,20.0,17.0,8,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Born Good,1,1,0.0,0.0,0.0,21.0,21.0,21,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Ghadi,3,3,0.0,0.0,2.0,12.666666666666666,7.0,6,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Godrej Ezee,1,1,0.0,0.0,0.0,13.0,13.0,13,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Godrej Fab,4,4,2.0,2.0,3.0,6.25,6.0,2,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Godrej Genteel,2,2,0.0,0.0,0.0,25.5,25.5,24,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,IFB Essentials,1,1,0.0,0.0,0.0,34.0,34.0,34,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Koparo Clean,4,4,0.0,0.0,0.0,23.75,24.0,16,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,More Light,4,4,0.0,2.0,4.0,5.25,5.0,4,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Rin,4,4,2.0,2.0,4.0,6.0,6.0,3,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,SaveMore,1,1,0.0,0.0,0.0,26.0,26.0,26,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Surf Excel,12,12,2.0,4.0,4.0,11.75,12.0,1,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Tide,3,3,0.0,0.0,0.0,19.0,19.0,16,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Ujala,1,1,0.0,0.0,0.0,29.0,29.0,29,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Wipro Safewash,3,3,0.0,0.0,0.0,26.0,23.0,22,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Ariel,109,109,0.0,0.0,4.0,35.22018348623853,36.0,7,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Beco,56,56,0.0,2.0,7.0,30.285714285714285,27.0,5,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Ghadi,22,22,4.0,4.0,8.0,22.636363636363637,24.5,2,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Godrej Ezee,11,11,0.0,0.0,0.0,52.18181818181818,53.0,42,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Godrej Fab,39,39,10.0,12.0,17.0,18.897435897435898,11.0,1,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Godrej Genteel,17,17,0.0,0.0,0.0,36.76470588235294,29.0,16,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Henko,22,22,0.0,0.0,0.0,48.13636363636363,50.0,30,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,IFB Essentials,2,2,0.0,0.0,0.0,60.0,60.0,60,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Koparo Clean,8,8,0.0,0.0,0.0,51.25,50.0,43,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Moon & Mount,1,1,0.0,0.0,0.0,58.0,58.0,58,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,More Light,13,13,4.0,8.0,10.0,13.384615384615385,4.0,3,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Mr. White,10,10,2.0,6.0,6.0,15.3,5.0,3,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Qssiy,6,6,0.0,0.0,0.0,54.166666666666664,54.0,52,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Rin,47,47,8.0,12.0,24.0,14.787234042553191,10.0,2,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Surf Excel,114,114,0.0,0.0,8.0,30.07017543859649,34.0,7,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Tide,39,39,0.0,0.0,8.0,17.897435897435898,18.0,6,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Ujala,9,9,0.0,0.0,0.0,53.44444444444444,55.0,40,0,,,,Provisional source positions; requested location
+zepto,liquid detergent,Wipro Safewash,36,36,2.0,6.0,8.0,29.944444444444443,33.0,3,0,,,,Provisional source positions; requested location

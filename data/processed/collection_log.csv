@@ -1,0 +1,13 @@
+platform,city,pincode,area,keyword,scrape_ts,status,raw_json_files_count,items_captured,error_message,raw_json_dir
+blinkit,Bengaluru,560034,Koramangala,liquid detergent,2026-11-26T15:15:25Z,success,3,36,,data/raw_json/blinkit/Bengaluru/560034/liquid_detergent
+zepto,Bengaluru,560034,Koramangala,liquid detergent,2026-11-26T15:16:01Z,success,2,57,,data/raw_json/zepto/Bengaluru/560034/liquid_detergent
+blinkit,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:16:55Z,blocked,2,24,HTTP 429 received from https://blinkit.com/v5/carts,data/raw_json/blinkit/Bengaluru/560038/liquid_detergent
+zepto,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:19:07Z,success,2,57,,data/raw_json/zepto/Bengaluru/560038/liquid_detergent
+zepto,Chennai,600017,T Nagar,liquid detergent,2026-11-26T15:19:42Z,success,2,60,,data/raw_json/zepto/Chennai/600017/liquid_detergent
+zepto,Chennai,600040,Anna Nagar,liquid detergent,2026-11-26T15:20:14Z,success,2,60,,data/raw_json/zepto/Chennai/600040/liquid_detergent
+zepto,Mumbai,400050,Bandra West,liquid detergent,2026-11-26T15:20:47Z,success,2,60,,data/raw_json/zepto/Mumbai/400050/liquid_detergent
+zepto,Mumbai,400076,Powai,liquid detergent,2026-11-26T15:21:23Z,success,2,60,,data/raw_json/zepto/Mumbai/400076/liquid_detergent
+zepto,Hyderabad,500081,Madhapur,liquid detergent,2026-11-26T15:21:59Z,success,2,60,,data/raw_json/zepto/Hyderabad/500081/liquid_detergent
+zepto,Hyderabad,500034,Banjara Hills,liquid detergent,2026-11-26T15:22:30Z,success,2,60,,data/raw_json/zepto/Hyderabad/500034/liquid_detergent
+zepto,Delhi,110001,Connaught Place,liquid detergent,2026-11-26T15:23:03Z,success,2,60,,data/raw_json/zepto/Delhi/110001/liquid_detergent
+zepto,Delhi,110016,Hauz Khas,liquid detergent,2026-11-26T15:23:35Z,success,2,42,,data/raw_json/zepto/Delhi/110016/liquid_detergent
