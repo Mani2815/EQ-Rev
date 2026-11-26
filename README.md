@@ -1,30 +1,36 @@
 # quickcommerce-detergent-intel
 
-Real-data competitive intelligence pipeline analyzing observed **liquid laundry detergent** search listings on **Blinkit** and **Zepto**. Current evidence is uneven: Zepto is observed across Bengaluru, Chennai, Mumbai, Hyderabad and Delhi; Blinkit observations are concentrated in Bengaluru.
+Offline-first competitive intelligence and search-analytics pipeline for observed **liquid laundry detergent** search listings on **Blinkit** and **Zepto**. In the current dataset, Zepto spans five requested Indian cities (Bengaluru, Chennai, Delhi, Hyderabad, and Mumbai across 10 PINs), while Blinkit coverage is limited to Bengaluru (two PINs, with PIN `560038` interrupted by `HTTP 429`).
 
 ## Non-Negotiable Data & Compliance Principles
 
-1. **Real data only:** Zero synthetic, mock, sample, random, or hardcoded data. Missing data halts the pipeline with an explicit error.
-2. **Verified API mappings only:** Endpoints, query params, and JSON paths in [docs/api_mapping.md](docs/api_mapping.md) are derived exclusively from real HTTP JSON payloads captured via Playwright (`page.on("response")`).
-3. **Traceability:** Local processed observations retain source-file references where available. A distributable archive can exclude raw responses; session imports are marked as uploads and retained only in memory.
-4. **Collection disabled:** The existing Playwright collectors are preserved, but the CLI refuses live collection until an appropriately authorised workflow is established. HTTP restrictions must not be bypassed.
+1. **Real data only:** Zero synthetic, mock, sample, random, or hardcoded observations. Missing evidence halts or degrades conservatively with explicit status fields.
+2. **Verified API mappings only:** Endpoints, query parameters, and JSON paths in [docs/api_mapping.md](docs/api_mapping.md) come strictly from real HTTP JSON payloads captured via Playwright (`page.on("response")`).
+3. **Full provenance & separation of status:** Processed records retain source `raw_json_file` paths and explicitly distinguish provisional source ranks from verified UI ranks, requested locations from confirmed delivery locations, and `unknown` sponsorship markers from `organic`. Session browser uploads remain strictly in memory.
+4. **Live collection disabled by default:** Collector implementations in `collectors/` are preserved for auditability, but `run_pipeline.py --stage collect` raises `PermissionError` to prevent unauthorised automated scraping. HTTP blocks (e.g., `HTTP 429`) are never bypassed.
 
-## Architecture
+## Architecture & Module Map
 
 ```mermaid
 flowchart LR
     CFG["config/*.yaml<br/>(locations, keywords, brand_map, settings)"] --> CLI["run_pipeline.py"]
-    CLI -->|"--stage collect"| COL["collectors/ (Playwright sync)<br/>page.on('response')"]
-    COL -->|"untouched payloads"| RAWJ["data/raw_json/{platform}/{city}/{pincode}/{keyword}/*.json"]
-    COL --> LOG["data/processed/collection_log.csv"]
+    CLI -->|"--stage collect (disabled)"| COL["collectors/ (base, blinkit, zepto, run_collect)"]
+    COL -->|"raw payloads"| RAWJ["data/raw_json/{platform}/{city}/{pincode}/{keyword}/*.json"]
     RAWJ -->|"--stage parse"| PARSE["etl/parse_raw.py"]
     PARSE --> RAWCSV["data/raw/raw_listings.csv"]
-    RAWCSV -->|"--stage process"| ETL["etl/ (clean, pack_size, brands, relevance, validate)"]
+    RAWCSV -->|"--stage process"| ETL["etl/ (clean, pack_size, brands, relevance, verification, validate)"]
     ETL --> CLEAN["data/processed/listings_clean.csv<br/>dq_report.csv, relevance_removed.csv"]
-    CLEAN -->|"--stage analyse"| ANA["analytics/ (visibility, pricing, assortment,<br/>locations, sponsored, crossplatform, insights)"]
-    CLEAN -->|"--stage report"| REP["reports/ (xlsxwriter & python-docx + kaleido)"]
-    CLEAN --> APP["app/streamlit_app.py (five accessible pages + exports)"]
+    CLEAN -->|"--stage analyse"| ANA["analytics/ (visibility, pricing, assortment, locations,<br/>sponsored, crossplatform, ranking, decision_support, insights)"]
+    CLEAN -->|"--stage report"| REP["reports/ (excel_builder via xlsxwriter, word_builder via python-docx)"]
+    CLEAN --> APP["app/streamlit_app.py + decision_views + ranking_views + data_import"]
 ```
+
+- **CLI & Configuration:** `run_pipeline.py`, `config/` (`brand_map.yaml`, `keywords.yaml`, `locations.yaml`, `settings.yaml`), `utils/` (`config.py`, `logging_config.py`)
+- **Collectors (disabled in CLI):** `collectors/` (`base.py`, `blinkit.py`, `zepto.py`, `run_collect.py`)
+- **ETL & Importers:** `etl/` (`parse_raw.py`, `clean.py`, `pack_size.py`, `brands.py`, `relevance.py`, `verification.py`, `validate.py`, `process.py`, `import_saved.py`)
+- **Analytics Engine (`46` exported tables):** `analytics/` (`visibility.py`, `pricing.py`, `assortment.py`, `locations.py`, `sponsored.py`, `crossplatform.py`, `ranking.py`, `decision_support.py`, `insights.py`, `run_analyse.py`)
+- **Reporting:** `reports/` (`excel_builder.py` using `xlsxwriter`, `word_builder.py` using `python-docx`, `run_report.py`)
+- **Dashboard (`5` pages):** `app/` (`streamlit_app.py`, `decision_views.py`, `ranking_views.py`, `data_import.py`), themed via `.streamlit/config.toml`
 
 ## Setup
 
@@ -35,18 +41,19 @@ cd quickcommerce-detergent-intel
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-playwright install chromium
 ```
+
+> **Note:** `playwright install chromium` is **not needed** to run the offline pipeline (`--stage all`), analytics, reports, tests, or the Streamlit dashboard. Browser installation is only needed if invoking archived collector scripts directly or running browser screenshot helpers.
 
 ## Run Guide
 
-### 1. Run the Full Pipeline End-to-End
+### 1. Run the Offline Pipeline End-to-End
 ```bash
 .venv/bin/python run_pipeline.py --stage all
 ```
-The `all` stage is offline and runs `parse`, `process`, `analyse`, and `report` in sequence. It requires locally available authorised saved JSON responses. If those responses are omitted from the delivery archive, use the included processed data or supply authorised saved data before running `parse`.
+Executes `parse` → `process` → `analyse` → `report` strictly offline from local saved JSON/CSV inputs (`--stage collect` intentionally raises `PermissionError`).
 
-### 2. Run Individual Stages
+### 2. Run Individual Pipeline Stages
 ```bash
 .venv/bin/python run_pipeline.py --stage parse
 .venv/bin/python run_pipeline.py --stage process
@@ -54,33 +61,36 @@ The `all` stage is offline and runs `parse`, `process`, `analyse`, and `report` 
 .venv/bin/python run_pipeline.py --stage report
 ```
 
-### 3. Launch the Streamlit Dashboard
+### 3. Launch the Streamlit Dashboard Locally
 ```bash
 .venv/bin/streamlit run app/streamlit_app.py
 ```
 
-### 4. Run Tests
+### 4. Run Automated Tests
 ```bash
 .venv/bin/pytest -v
 ```
+Runs **`101` tests across `9` test modules** (`test_blinkit_location.py`, `test_dashboard.py`, `test_decision_support.py`, `test_etl.py`, `test_evidence_regression.py`, `test_insights_business.py`, `test_manifest_import.py`, `test_ranking_intelligence.py`, `test_scaffold.py`).
 
-## Key Outputs
+## Verified Outputs & Repository Artefacts
 
-- **Raw Audit Trail:** `data/raw_json/` and `data/raw/raw_listings.csv`
-- **Processed Data & DQ:** `data/processed/listings_clean.csv`, `data/processed/dq_report.csv`, `data/processed/collection_log.csv`, `data/processed/relevance_removed.csv`, `data/processed/unmapped_brands.csv`
-- **Analytics Tables:** `data/processed/analytics/*.csv`
-- **Excel Report:** `data/processed/reports/quickcommerce_detergent_intel.xlsx`
-- **Word Report:** `data/processed/reports/quickcommerce_detergent_intel.docx` (tables and narrative do not require a chart renderer)
-- **Documentation:** [docs/api_mapping.md](docs/api_mapping.md), [docs/data_dictionary.md](docs/data_dictionary.md), [docs/dq_report.md](docs/dq_report.md), [docs/limitations.md](docs/limitations.md)
+- **Raw JSON & Audit CSV:** `25` raw JSON files (`5` Blinkit Bengaluru, `20` Zepto 5-city) → `data/raw/raw_listings.csv` (`636` rows × `15` columns)
+- **Processed Data & Quality:** `data/processed/listings_clean.csv` (`613` liquid detergent rows × `47` columns after removing `15` key duplicates and `8` non-liquid items in `data/processed/relevance_removed.csv`), `data/processed/dq_report.csv` (`32` checks: `22 PASS`, `4 WARN`, `0 FAIL`, `6 INFO`), `data/processed/collection_log.csv` (`12` rows), `data/processed/unmapped_brands.csv` (`0` unmapped rows)
+- **Analytics Tables:** `46` CSV files under `data/processed/analytics/*.csv`
+- **Excel Report:** `data/processed/reports/quickcommerce_detergent_intel.xlsx` (`22` worksheets via `XlsxWriter`)
+- **Word Business Report:** `data/processed/reports/quickcommerce_detergent_intel.docx` (`15` numbered sections, `23` headings, `13` tables via `python-docx`; `word_builder.py` builds tables and narrative in-app without calling Kaleido)
+- **Assignment Documentation:** [EQREV_Assignment_Documentation.docx](EQREV_Assignment_Documentation.docx) and [docs/screenshots/](docs/screenshots/)
+- **Technical Docs:** [api_mapping.md](docs/api_mapping.md), [data_dictionary.md](docs/data_dictionary.md), [dq_report.md](docs/dq_report.md), [limitations.md](docs/limitations.md), [DECISION_SUPPORT.md](docs/DECISION_SUPPORT.md), [BUSINESS_INSIGHTS_VALIDATION.md](docs/BUSINESS_INSIGHTS_VALIDATION.md), [RANKING_EVIDENCE.md](docs/RANKING_EVIDENCE.md), [REVERSE_ENGINEERING_VALIDATION.md](docs/REVERSE_ENGINEERING_VALIDATION.md), [BLINKIT_MANUAL_IMPORT.md](docs/BLINKIT_MANUAL_IMPORT.md)
 
-## Dashboard and metric guardrails
+## Streamlit Deployment Readiness
 
-Launch from the project directory with `streamlit run app/streamlit_app.py` so Streamlit loads the white-and-orange theme from `.streamlit/config.toml`. Use the filter expander to select requested cities, PIN codes, brands and sponsorship status; Reset filters clears those selections. The report centre labels active-dataset and filtered downloads separately.
+- **Local Deployment:** **Ready.** Running `streamlit run app/streamlit_app.py` from the project directory loads `.streamlit/config.toml` (`primaryColor="#C2410C"` white-and-orange theme), adds the repo root to `sys.path`, resolves relative paths via `utils/config.resolve_path()`, serves all five pages cleanly, and generates in-memory CSV/Excel/Word downloads without external network calls.
+- **Hosted / Streamlit Community Cloud Readiness:** **Not yet ready directly from a clean Git clone (`origin/main`)** due to two repository-level gaps:
+  1. **Processed CSVs are gitignored:** `.gitignore` excludes `data/raw/*`, `data/processed/*`, and `data/raw_json/*` (leaving only `.gitkeep` placeholders in Git), whereas `app/streamlit_app.py` (`main()`) exits immediately with `st.error("No processed dataset was found. Run the offline pipeline first.")` if `data/processed/listings_clean.csv` is missing—before rendering navigation or the Data Explorer session uploader. To deploy cleanly to Streamlit Community Cloud, either commit the generated processed/raw CSV datasets (`listings_clean.csv`, `raw_listings.csv`, `dq_report.csv`, `collection_log.csv`) or update `main()` to still expose Data Explorer's session uploader on empty startup.
+  2. **Heavy optional dependencies in `requirements.txt`:** `playwright>=1.40.0` (used only by disabled collectors) and `kaleido>=0.2.1` are listed in `requirements.txt` even though the Streamlit runtime does not import either package; keeping only runtime dependencies in cloud deploys speeds up container builds.
 
-Data Explorer accepts permitted raw observation CSV, saved response JSON, and sanitised HAR files up to 10 MB. JSON and HAR imports require capture metadata; uploads are validated and previewed before confirmation, processed with the existing ETL, and held only in the current Streamlit session. Restore saved dataset returns to the on-disk data. The dashboard never overwrites source files or initiates collection.
+## Dashboard & Evidence Guardrails
 
-For persistent ingestion of manually supplied Blinkit JSON responses, use the preview-first [manifest-based importer](docs/BLINKIT_MANUAL_IMPORT.md). Imported source files stay ignored by Git and retain raw-file links; requested locations remain unverified.
-
-The Streamlit navigation has exactly five pages: Data Explorer, Blinkit Analysis, Zepto Analysis, Comparison & BI, and Reverse Engineering & Reports. Comparison & BI provides one business-question-led view with ranked findings and a recommendations table. Pack-normalised prices are separated into INR/L and INR/kg. Verified top-three and top-ten session rates require a complete session and independently verified UI positions covering every position in the band. Cross-platform SKU comparisons require exact normalised identity, unit, quantity, independently confirmed location and capture date. See [decision metrics](docs/DECISION_SUPPORT.md) and [business-insight validation](docs/BUSINESS_INSIGHTS_VALIDATION.md).
-
-Search Ranking Intelligence is available within each platform page and Comparison & BI. Product positions, source-rank bands and ranking insights are provisional unless UI evidence is present. Top-3/5/10 verified visibility requires complete sessions and full independently verified rank coverage. The report centre exports product, brand, city, platform and sponsored ranking CSVs; Excel and Word use the same calculations. The current evidence does not support verified city or cross-platform ranking comparisons. Optional user-reviewed evidence sidecars and their validation limits are documented in [ranking evidence](docs/RANKING_EVIDENCE.md).
+- **Five Pages (`st.navigation`):** `Data Explorer` (`explorer`), `Blinkit Analysis` (`blinkit`), `Zepto Analysis` (`zepto`), `Comparison & BI` (`comparison`), and `Reverse Engineering & Reports` (`methodology`).
+- **Strict Evidence Separation:** Pack-normalised unit prices never mix `INR/L` (`price_per_litre`) and `INR/kg` (`price_per_kg`), while ambiguous `"X or Y"` packs stay `NaN`. Missing sponsorship markers stay `unknown` (never counted as `organic`). Source ranks (`rank_verification_status='pending'`) and requested locations (`location_verification_status='unverified'`) are kept strictly provisional unless backed by verified local evidence sidecars in `data/verification/` ([docs/RANKING_EVIDENCE.md](docs/RANKING_EVIDENCE.md)).
+- **Safe Cross-Platform Comparisons & In-Memory Imports:** Matched-SKU cross-platform comparisons require verified locations, matching capture dates, exact product identity, and normalised unit/pack size (`0` eligible matches in the current unverified dataset). `Data Explorer` accepts CSV, saved response JSON, and sanitised HAR uploads up to `10 MB` purely in session memory (`Restore saved dataset` returns to on-disk CSVs). For persistent CLI imports of saved Blinkit JSON payloads, see [docs/BLINKIT_MANUAL_IMPORT.md](docs/BLINKIT_MANUAL_IMPORT.md).
