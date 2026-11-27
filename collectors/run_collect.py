@@ -5,7 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import sync_playwright
+try:
+    from playwright.sync_api import sync_playwright
+except ModuleNotFoundError:  # pragma: no cover - optional for offline-only test/cloud installs
+    sync_playwright = None  # type: ignore[assignment]
 
 from collectors.base import (
     CaptureResult,
@@ -121,6 +124,12 @@ def run_collection(
     if not platforms_to_run:
         logger.info("No pending collection work (idempotent skip).")
         return results
+
+    if sync_playwright is None:
+        raise ModuleNotFoundError(
+            "Playwright is required to execute collection. Install collector dependencies via: "
+            "pip install -r requirements-collect.txt"
+        )
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=not headed)

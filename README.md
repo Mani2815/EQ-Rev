@@ -1,274 +1,92 @@
-# 🧺 Quick-Commerce Detergent Intelligence
+# Quick-Commerce Detergent Intelligence (EQ-REV)
 
-**Data Engineering | Search Ranking Analytics | Business Intelligence**
+Offline-first competitive intelligence, search-ranking analytics, and reporting pipeline for **liquid laundry detergent** search results on **Blinkit** and **Zepto**.
 
-An offline-first data analytics project that explores **liquid laundry detergent search results on Blinkit and Zepto** using Python, ETL processing, and an interactive Streamlit dashboard.
+**Live Streamlit Dashboard:** https://eqrev-deintern-assignment.streamlit.app/
 
-The project transforms saved marketplace observations into structured datasets, search-ranking analytics, pricing intelligence, and actionable business insights.
+## 1. Overview & Live Coverage
 
-**Platforms:** Blinkit & Zepto  
-**Target cities:** Bengaluru, Chennai, Delhi, Hyderabad, Mumbai  
-**Search keyword:** `liquid detergent`
+- **Category:** Liquid laundry detergent (`liquid detergent`).
+- **Platforms & requested coverage:** **Zepto** across 5 requested cities (`Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`; 10 PINs; `561` clean rows) and **Blinkit** in `Bengaluru` (`560034` and `560038`; `52` clean rows; PIN `560038` encountered `HTTP 429`).
+- **Evidence-first safeguards:** Source ranks stay `pending` without UI verification, requested PINs remain `unverified` delivery locations, missing sponsorship metadata stays `unknown` (never assumed `organic`), and volume (`INR/L`) is never mixed with weight (`INR/kg`).
 
----
+## 2. Architecture & Offline Workflows
 
-## 🔗 Quick Navigation
+`run_pipeline.py --stage all` automatically detects which reviewed inputs exist on disk:
 
-[Overview](#-project-overview) • [Dashboard](#-dashboard) • [Getting Started](#-getting-started) • [Results](#-project-results) • [Documentation](#-documentation) • [Limitations](#-important-limitations)
+- **Workflow A (from saved raw JSON payloads):** `data/raw_json/*.json` → `parse` → `data/raw/raw_listings.csv` → `process` → `analyse` → `report`.
+- **Workflow B (from committed raw CSV in a clean Git clone):** `data/raw/raw_listings.csv` (preserved untouched) → `process` → `analyse` → `report`.
 
-## 📌 Project Overview
+Raw JSON payloads (`data/raw_json/`), unverified sidecars (`data/verification/`), secrets, and pre-built report binaries stay excluded from Git, while `data/raw/raw_listings.csv`, `data/processed/listings_clean.csv`, `dq_report.csv`, `collection_log.csv`, and all `46` CSVs in `data/processed/analytics/` are committed so Streamlit Cloud and clean clones work immediately offline.
 
-The goal is to understand **how detergent products appear in quick-commerce search results** and identify patterns in:
-
-- Product and brand search rankings.
-- Brand visibility and sponsored listings.
-- Selling prices, discounts, and pack-size economics.
-- Product assortment across platforms.
-- Available location-based observations.
-- Competitive business opportunities.
-
-### How It Works
-
-```mermaid
-flowchart TD
-    A["Blinkit & Zepto Saved Responses"] --> B["Raw Product CSV"]
-    B --> C["Python ETL & Data Validation"]
-    C --> D["Processed Dataset"]
-    D --> E["Ranking & Business Analytics"]
-    E --> F["Streamlit Dashboard"]
-    E --> G["CSV, Excel & Word Reports"]
-```
-
-The application analyses saved observations offline. Live marketplace collection is disabled in the standard pipeline.
-
----
-
-## 📊 Dashboard
-
-The Streamlit application contains **five pages**.
-
-| Page | What You Can Explore |
-|---|---|
-| **Data Explorer** | Search, filter, inspect, and export product records |
-| **Blinkit Analysis** | Blinkit product rankings, brand presence, pricing, and sponsored results |
-| **Zepto Analysis** | Zepto rankings, brand visibility, and pricing intelligence |
-| **Comparison & BI** | Supported competitive comparisons and business insights |
-| **Reverse Engineering & Reports** | API response mapping, data quality, methodology, and downloads |
-
-### Key Analytics
-
-**Search Ranking Intelligence**
-
-Identify prominent search placements, compare brand rank distributions, and investigate sponsored search positions.
-
-**Pricing Intelligence**
-
-Explore selling prices, discounts, and unit prices. Weight-based (`₹/kg`) and volume-based (`₹/L`) products are analysed separately.
-
-**Brand & Assortment Analysis**
-
-Explore observed brand representation, product variants, and assortment overlap.
-
-**Business Insights**
-
-Turn supported observations into business findings with evidence, implications, recommendations, and limitations.
-
----
-
-## 🚀 Getting Started
-
-### 1. Clone and install
+## 3. Installation
 
 Requires **Python 3.11+**.
 
 ```bash
-git clone <your-repository-url>
-cd quickcommerce-detergent-intel
-
+git clone https://github.com/Mani2815/EQ-Rev.git
+cd EQ-Rev
 python3.11 -m venv .venv
 source .venv/bin/activate
-
 pip install -r requirements.txt
 ```
 
-Replace `<your-repository-url>` with the actual GitHub repository URL.
+Collector browser dependencies (`playwright`, `kaleido`) are separated into `requirements-collect.txt` and are not needed for offline ETL, dashboard execution, report generation, or automated tests.
 
-### 2. Run the offline pipeline
+## 4. Offline Pipeline & Tests
 
 ```bash
+# Run full offline pipeline (Workflow A with raw JSONs, or Workflow B from committed raw_listings.csv)
 python run_pipeline.py --stage all
+
+# Individual stages (--stage parse requires saved JSON files; --stage collect is disabled)
+python run_pipeline.py --stage process
+python run_pipeline.py --stage analyse
+python run_pipeline.py --stage report
+
+# Run automated regression tests
+python -m pytest -q
 ```
 
-This executes:
-
-`Parse → Process → Analyse → Report`
-
-The pipeline uses saved local source observations. The `collect` stage is disabled by default.
-
-### 3. Launch Streamlit
+## 5. Streamlit Dashboard
 
 ```bash
 streamlit run app/streamlit_app.py
 ```
 
-### 4. Run tests
+The app loads `data/processed/listings_clean.csv` automatically from the repository root using the white-and-orange theme (`.streamlit/config.toml`) across five pages:
 
-```bash
-pytest -v
-```
+1. **Data Explorer** — filterable product table, raw/clean metrics, and CSV export.
+2. **Blinkit Analysis** — Bengaluru placements, sponsored markers, source ranks, and pricing distributions.
+3. **Zepto Analysis** — five-city coverage, pack-normalised pricing (`INR/L` and `INR/kg`), and search rankings.
+4. **Comparison & BI** — commercial findings, decision questions, city coverage, and conservative match guards.
+5. **Reverse Engineering & Reports** — API mappings, DQ & collection logs, analytics CSV downloads, and in-memory Excel (`EQREV_Analysis.xlsx`) and Word (`EQREV_Business_Insights_Report.docx`) report generation.
 
-**Latest reported validation:** 101 tests passed across nine test modules.
+## 6. Dataset Summary
 
-<details>
-<summary><strong>▶ Run individual processing stages</strong></summary>
+| Artifact | Verified Count | Location |
+|---|---:|---|
+| Raw observations | 636 | `data/raw/raw_listings.csv` |
+| Processed observations | 613 | `data/processed/listings_clean.csv` |
+| Canonical brands | 20 | `config/brand_map.yaml` |
+| Analytics CSV tables | 46 | `data/processed/analytics/*.csv` |
+| Data-quality checks | 32 (`22 PASS`, `4 WARN`, `0 FAIL`, `6 INFO`) | `data/processed/dq_report.csv` |
+| Capture log entries | 12 (`11 success`, `1 blocked`) | `data/processed/collection_log.csv` |
 
-```bash
-python run_pipeline.py --stage parse
-python run_pipeline.py --stage process
-python run_pipeline.py --stage analyse
-python run_pipeline.py --stage report
-```
+## 7. Documentation
 
-Playwright and Chromium are not required for normal offline processing, analytics, or dashboard execution.
+Detailed specifications, schemas, validation rules, and metrics definitions live in `docs/`:
 
-</details>
+- [API Mapping](docs/api_mapping.md) & [Reverse-Engineering Validation](docs/REVERSE_ENGINEERING_VALIDATION.md)
+- [Data Dictionary](docs/data_dictionary.md) & [Data Quality Report](docs/dq_report.md)
+- [Ranking Evidence](docs/RANKING_EVIDENCE.md), [Decision Support](docs/DECISION_SUPPORT.md) & [Business Insights Validation](docs/BUSINESS_INSIGHTS_VALIDATION.md)
+- [Evidence Limitations](docs/limitations.md) & [Manual Blinkit Import Guide](docs/BLINKIT_MANUAL_IMPORT.md)
 
----
+Assignment documentation with implementation screenshots is stored in `EQREV_Assignment_Documentation.docx`.
 
-## 📈 Project Results
+## 8. Known Limitations
 
-### Dataset Summary
-
-| Metric | Result |
-|---|---:|
-| Saved JSON responses | 25 |
-| Raw product observations | 636 |
-| Cleaned product observations | 613 |
-| Distinct brands | 20 |
-| Generated analytics CSVs | 46 |
-| Excel worksheets | 22 |
-| Automated tests passed | 101 |
-
-### Data Quality
-
-| Status | Checks |
-|---|---:|
-| PASS | 22 |
-| WARN | 4 |
-| FAIL | 0 |
-| INFO | 6 |
-| **Total** | **32** |
-
-The data-processing pipeline removed 15 pagination-key duplicates and eight records excluded by product relevance checks.
-
-### Marketplace Coverage
-
-| Platform | Available observations |
-|---|---|
-| Blinkit | Bengaluru |
-| Zepto | Bengaluru, Chennai, Delhi, Hyderabad, Mumbai |
-
-**Note:** These represent requested locations. Actual delivery-location verification remains pending.
-
----
-
-## 📂 Project Structure
-
-<details>
-<summary><strong>▶ View folder structure</strong></summary>
-
-```text
-quickcommerce-detergent-intel/
-│
-├── app/                 # Streamlit dashboard
-├── collectors/          # Source collection implementations
-├── etl/                 # Data extraction, cleaning and validation
-├── analytics/           # Ranking and business intelligence
-├── reports/             # Excel and Word report generators
-├── data/                # Saved observations and generated datasets
-├── docs/                # Technical documentation
-├── tests/               # Automated tests
-├── config/              # Application settings
-│
-├── run_pipeline.py      # Offline pipeline entry point
-├── requirements.txt
-└── README.md
-```
-
-</details>
-
----
-
-## 📑 Generated Outputs
-
-| Output | Location |
-|---|---|
-| Raw dataset | `data/raw/raw_listings.csv` |
-| Processed dataset | `data/processed/listings_clean.csv` |
-| Data-quality report | `data/processed/dq_report.csv` |
-| Analytics CSV files | `data/processed/analytics/` |
-| Excel report | `data/processed/reports/quickcommerce_detergent_intel.xlsx` |
-| Word report | `data/processed/reports/quickcommerce_detergent_intel.docx` |
-| Assignment documentation | `EQREV_Assignment_Documentation.docx` |
-
-The assignment documentation includes the implementation workflow and screenshots of project outputs.
-
----
-
-## 📚 Documentation
-
-<details>
-<summary><strong>▶ Explore technical documentation</strong></summary>
-
-| Document | Description |
-|---|---|
-| [API Mapping](docs/api_mapping.md) | Observed marketplace response structures |
-| [Reverse Engineering](docs/REVERSE_ENGINEERING_VALIDATION.md) | Response mappings and validation |
-| [Ranking Evidence](docs/RANKING_EVIDENCE.md) | Rank verification methodology |
-| [Data Dictionary](docs/data_dictionary.md) | Dataset columns and definitions |
-| [Business Insights](docs/BUSINESS_INSIGHTS_VALIDATION.md) | Analytics and metric validation |
-| [Decision Support](docs/DECISION_SUPPORT.md) | Business insight methodology |
-| [Data Quality](docs/dq_report.md) | Validation summary |
-| [Limitations](docs/limitations.md) | Data coverage and evidence limitations |
-
-</details>
-
----
-
-## ⚠️ Important Limitations
-
-This project follows an evidence-first approach.
-
-- **Location:** Requested PIN codes are not automatically treated as confirmed delivery locations.
-- **Rankings:** Original source-reported positions are preserved, but independent customer-visible ranking verification is pending.
-- **Partial captures:** Existing search captures are marked partial. Blinkit PIN `560038` encountered HTTP 429.
-- **Sponsored listings:** Missing advertisement metadata remains `unknown`, not automatically `organic`.
-- **Comparisons:** Confirmed cross-platform ranking and matched-SKU comparisons require sufficient equivalent location, time, and product evidence.
-- **Compliance:** Automated marketplace collection is disabled by default. Reuse and publication of marketplace data require appropriate authorisation.
-
-The dashboard distinguishes observed patterns from conclusions that need additional evidence.
-
----
-
-## ☁️ Deployment
-
-The Streamlit application is designed to run locally and on Streamlit Community Cloud.
-
-**Important:** Generated processed CSVs are excluded from Git by the original `.gitignore`. A clean cloud deployment needs one of the following:
-
-- Approved, sanitised datasets included in the repository.
-- A working dataset-upload flow that is accessible even when no local CSV exists.
-
-Never publish private session information, unsanitised responses, or restricted data.
-
----
-
-## ✅ Conclusion
-
-This project demonstrates a complete Data Engineering workflow:
-
-**Saved Marketplace Data → Python ETL → Data Validation → Search Ranking Analytics → Business Intelligence → Streamlit Dashboard → Reports**
-
-It focuses on converting observed quick-commerce search results into understandable, evidence-backed business insights.
-
-**Built with Python, Pandas, Streamlit, Plotly, and automated testing.**
+- **Uneven platform coverage:** Zepto observations cover five requested cities; Blinkit observations cover Bengaluru only (`560038` was interrupted by HTTP 429).
+- **Pending UI & location verification:** All `613` processed rows remain `location_verification_status='unverified'` and `rank_verification_status='pending'` (`0` eligible matched cross-platform SKU comparisons).
+- **Incomplete metadata & units:** `602` rows have `sponsored_status='unknown'` (not counted as organic), and `26` ambiguous `'X or Y'` pack strings keep unit pricing `NaN`.
+- **Source-data rights:** Live collection stays disabled (`run_pipeline.py --stage collect` raises `PermissionError`); inclusion of project CSVs in this repository for offline assignment reproducibility does not grant third-party platform redistribution rights.

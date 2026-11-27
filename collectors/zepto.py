@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote_plus
 
-from playwright.sync_api import Browser, Page, Response
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Page, Response
 
 from collectors.base import (
     BaseCollector,

@@ -37,17 +37,26 @@ def row(platform="blinkit", rank=1, brand="A", timestamp="2026-11-26T12:00:00Z",
 
 
 def test_saved_blinkit_and_zepto_positions_match_source_fields():
-    blinkit = next((ROOT / "data/raw_json/blinkit/Bengaluru/560034/liquid_detergent").glob("*_p00.json"))
+    blinkit = next((ROOT / "data/raw_json/blinkit/Bengaluru/560034/liquid_detergent").glob("*_p00.json"), None)
+    zepto = next((ROOT / "data/raw_json/zepto/Bengaluru/560034/liquid_detergent").glob("*_p00.json"), None)
+    if blinkit is None or zepto is None:
+        pytest.skip("Saved raw JSON captures are excluded from clean Git clones.")
     b = json.loads(blinkit.read_text())
     card = next(x for x in b["response"]["snippets"] if x.get("widget_type") == "product_card_snippet_type_2")
     extracted = _extract_blinkit_rows(b, {"raw_json_file": str(blinkit)}, logging.getLogger("test"))
     assert extracted[0]["rank"] == int(card["tracking"]["common_attributes"]["product_position"])
-    zepto = next((ROOT / "data/raw_json/zepto/Bengaluru/560034/liquid_detergent").glob("*_p00.json"))
     z = json.loads(zepto.read_text())
     grid = next(x for x in z["layout"] if x.get("widgetId") == "PRODUCT_GRID")
     item = grid["data"]["resolver"]["data"]["items"][0]
     extracted = _extract_zepto_rows(z, {"raw_json_file": str(zepto)}, logging.getLogger("test"))
     assert extracted[0]["rank"] == int(item["position"]) + 1
+
+
+def test_source_position_extraction_converts_zepto_zero_based_to_one_based():
+    b = {"is_success": True, "response": {"snippets": [{"widget_type": "product_card_snippet_type_2", "data": {"identity": {"id": "1"}, "name": {"text": "Liquid"}}, "tracking": {"common_attributes": {"product_position": 3}}}]}}
+    z = {"currentPage": 0, "layout": [{"widgetId": "PRODUCT_GRID", "data": {"resolver": {"data": {"items": [{"position": 0, "productResponse": {"product": {"id": "x", "name": "Liquid"}}}]}}}}]}
+    assert _extract_blinkit_rows(b, {"raw_json_file": "b.json"}, logging.getLogger("test"))[0]["rank"] == 3
+    assert _extract_zepto_rows(z, {"raw_json_file": "z.json"}, logging.getLogger("test"))[0]["rank"] == 1
 
 
 def test_missing_positions_are_preserved_without_invention():

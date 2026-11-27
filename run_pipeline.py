@@ -3,14 +3,27 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import sys
 from pathlib import Path
 from typing import Sequence
 
+from utils.config import resolve_path
 from utils.logging_config import get_logger, setup_logging_from_settings
 
 
 VALID_STAGES = ("collect", "parse", "process", "analyse", "report", "all")
+
+
+def _has_non_empty_raw_csv(raw_csv_path: Path) -> int:
+    """Return raw observation count if raw_listings.csv exists and contains valid rows, else 0."""
+    if not raw_csv_path.is_file() or raw_csv_path.stat().st_size == 0:
+        return 0
+    with raw_csv_path.open("r", newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        if not reader.fieldnames:
+            return 0
+        return sum(1 for _ in reader)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -96,7 +109,35 @@ def run_stage(
 
         run_report(settings=settings, project_root=project_root)
     elif stage == "all":
-        for substage in ("parse", "process", "analyse", "report"):
+        paths_cfg = settings.get("paths", {})
+        raw_json_root = resolve_path(paths_cfg.get("raw_json_dir", "data/raw_json"), project_root)
+        raw_csv_path = resolve_path(paths_cfg.get("raw_listings_csv", "data/raw/raw_listings.csv"), project_root)
+        json_files = sorted(raw_json_root.rglob("*.json")) if raw_json_root.exists() else []
+
+        if json_files:
+            logger.info(
+                "Workflow A (from saved JSON): detected %d raw JSON files under %s; running parse -> process -> analyse -> report.",
+                len(json_files),
+                raw_json_root,
+            )
+            substages = ("parse", "process", "analyse", "report")
+        else:
+            raw_count = _has_non_empty_raw_csv(raw_csv_path)
+            if raw_count > 0:
+                logger.info(
+                    "Workflow B (from existing raw CSV): no saved JSON files under %s; preserving %s (%d rows) and running process -> analyse -> report.",
+                    raw_json_root,
+                    raw_csv_path,
+                    raw_count,
+                )
+                substages = ("process", "analyse", "report")
+            else:
+                raise FileNotFoundError(
+                    f"Cannot run '--stage all': no saved JSON files found under {raw_json_root} "
+                    f"and no non-empty raw listings CSV found at {raw_csv_path}."
+                )
+
+        for substage in substages:
             run_stage(
                 stage=substage,
                 settings=settings,

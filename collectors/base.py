@@ -9,9 +9,10 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
-from playwright.sync_api import Browser, BrowserContext, Page, Response
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page, Response
 
 from utils.config import resolve_path
 from utils.logging_config import get_logger

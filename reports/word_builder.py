@@ -1,4 +1,4 @@
-"""Executive Word report builder using python-docx and Plotly + Kaleido chart exports."""
+"""Executive Word report builder using python-docx with dynamic analytics summary."""
 
 from __future__ import annotations
 
@@ -10,9 +10,37 @@ from typing import Any
 import pandas as pd
 import plotly.express as px
 from docx import Document
-from docx.shared import Inches
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
+from docx.shared import Pt, RGBColor
 
 from utils.logging_config import get_logger
+
+PRIMARY_ORANGE = RGBColor(0xC2, 0x41, 0x0C)
+TEXT_DARK = RGBColor(0x11, 0x18, 0x27)
+MUTED_SLATE = RGBColor(0x47, 0x55, 0x69)
+
+
+def _style_document(doc: Document) -> None:
+    """Apply clean white-and-orange typography matching the Streamlit theme."""
+    normal = doc.styles["Normal"]
+    normal.font.name = "Calibri"
+    normal.font.size = Pt(10.5)
+    normal.font.color.rgb = TEXT_DARK
+
+    for level, size, color in [(0, 20, PRIMARY_ORANGE), (1, 14, PRIMARY_ORANGE), (2, 11.5, TEXT_DARK)]:
+        style_name = "Title" if level == 0 else f"Heading {level}"
+        if style_name in doc.styles:
+            style = doc.styles[style_name]
+            style.font.name = "Calibri"
+            style.font.size = Pt(size)
+            style.font.bold = True
+            style.font.color.rgb = color
+
+
+def _shade_header_cell(cell: Any, fill_hex: str = "C2410C") -> None:
+    shading = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{fill_hex}"/>')
+    cell._tc.get_or_add_tcPr().append(shading)
 
 
 def _add_dataframe_table(doc: Document, df: pd.DataFrame, max_rows: int = 20) -> None:
@@ -25,20 +53,29 @@ def _add_dataframe_table(doc: Document, df: pd.DataFrame, max_rows: int = 20) ->
     table.style = "Table Grid"
     hdr_cells = table.rows[0].cells
     for i, col in enumerate(sub.columns):
-        hdr_cells[i].text = str(col)
+        cell = hdr_cells[i]
+        cell.text = ""
+        run = cell.paragraphs[0].add_run(str(col))
+        run.bold = True
+        run.font.size = Pt(9.5)
+        run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+        _shade_header_cell(cell)
 
     for _, row in sub.iterrows():
         cells = table.add_row().cells
         for i, col in enumerate(sub.columns):
             val = row[col]
             cells[i].text = "" if pd.isna(val) else str(val)
+            for p in cells[i].paragraphs:
+                for r in p.runs:
+                    r.font.size = Pt(9.0)
 
 
 def _export_charts(
     analytics_tables: dict[str, pd.DataFrame],
     chart_dir: Path,
 ) -> list[tuple[str, Path]]:
-    """Generate and export Plotly figures as PNGs via kaleido."""
+    """Generate and export Plotly figures as PNGs via optional kaleido."""
     logger = get_logger("reports.word_builder")
     chart_dir.mkdir(parents=True, exist_ok=True)
     exported: list[tuple[str, Path]] = []
@@ -113,6 +150,113 @@ def _export_charts(
     return exported
 
 
+def _build_executive_summary(
+    doc: Document,
+    df_clean: pd.DataFrame,
+    analytics_tables: dict[str, pd.DataFrame],
+    collection_log_df: pd.DataFrame | None,
+) -> None:
+    """Populate Section 1 dynamically from processed observations and analytics tables."""
+    if df_clean is None or df_clean.empty:
+        doc.add_paragraph("No processed liquid laundry detergent observations are present in the selected dataset.")
+        return
+
+    total_obs = int(len(df_clean))
+    brands_count = int(df_clean["brand"].nunique())
+    skus_count = int(df_clean.groupby(["platform", "product_id"], dropna=False).ngroups)
+
+    platform_parts: list[str] = []
+    for plat, grp in df_clean.groupby("platform", dropna=False):
+        cities = sorted(grp["city"].dropna().astype(str).unique().tolist())
+        pins = int(grp["pincode"].nunique())
+        city_text = ", ".join(cities) if cities else "no recorded city"
+        platform_parts.append(
+            f"{str(plat).title()} ({len(grp):,} observations across {len(cities)} requested "
+            f"{'city' if len(cities) == 1 else 'cities'}: {city_text}; {pins} PIN codes)"
+        )
+
+    doc.add_paragraph(
+        f"This report analyses {total_obs:,} processed liquid laundry detergent search observations covering "
+        f"{brands_count} canonical brands and {skus_count} distinct platform product identifiers across "
+        f"{'; '.join(platform_parts)}."
+    )
+
+    prices = pd.to_numeric(df_clean.get("price"), errors="coerce")
+    valid_prices = prices[prices > 0]
+    ppl = pd.to_numeric(df_clean.get("price_per_litre"), errors="coerce")
+    valid_ppl = ppl[ppl > 0]
+    ppkg = pd.to_numeric(df_clean.get("price_per_kg"), errors="coerce")
+    valid_ppkg = ppkg[ppkg > 0]
+    unparsed_packs = int((~df_clean.get("pack_size_parsed", pd.Series(False, index=df_clean.index)).fillna(False)).sum())
+
+    price_bits: list[str] = []
+    if not valid_prices.empty:
+        price_bits.append(
+            f"selling prices average INR {valid_prices.mean():.2f} (median INR {valid_prices.median():.2f}) across {len(valid_prices):,} priced rows"
+        )
+    if not valid_ppl.empty:
+        price_bits.append(
+            f"volume packs average INR {valid_ppl.mean():.2f}/L (median INR {valid_ppl.median():.2f}/L; n={len(valid_ppl):,})"
+        )
+    if not valid_ppkg.empty:
+        price_bits.append(
+            f"weight packs average INR {valid_ppkg.mean():.2f}/kg (median INR {valid_ppkg.median():.2f}/kg; n={len(valid_ppkg):,})"
+        )
+    if price_bits:
+        doc.add_paragraph(
+            "Pricing metrics retain volume and weight units separately without cross-unit conversion: "
+            + "; ".join(price_bits)
+            + f" ({unparsed_packs:,} ambiguous pack strings left unparsed)."
+        )
+
+    insights_df = analytics_tables.get("insights", pd.DataFrame())
+    ranking_df = analytics_tables.get("ranking_insights", pd.DataFrame())
+    finding_bullets: list[str] = []
+    if insights_df is not None and not insights_df.empty:
+        for _, row in insights_df.head(3).iterrows():
+            finding_bullets.append(f"{row['finding']} ({row['supporting_metric']}; scope: {row['scope']}).")
+    if ranking_df is not None and not ranking_df.empty:
+        top_rank = ranking_df.iloc[0]
+        finding_bullets.append(
+            f"{top_rank['finding']} ({top_rank['supporting_metric']}; {top_rank['confidence']})."
+        )
+    if finding_bullets:
+        p = doc.add_paragraph("Key supported findings from the shared analytics engine:")
+        p.paragraph_format.space_after = Pt(2)
+        for item in finding_bullets:
+            doc.add_paragraph(item, style="List Bullet")
+
+    verified_ranks = int(df_clean.get("ranking_verified", pd.Series(False, index=df_clean.index)).fillna(False).sum())
+    verified_locs = int(
+        df_clean.get("location_verification_status", pd.Series("unverified", index=df_clean.index))
+        .astype(str)
+        .str.lower()
+        .eq("verified")
+        .sum()
+    )
+    sponsored_cnt = int(df_clean.get("sponsored_status", pd.Series("unknown", index=df_clean.index)).eq("sponsored").sum())
+    unknown_cnt = int(df_clean.get("sponsored_status", pd.Series("unknown", index=df_clean.index)).eq("unknown").sum())
+    matches = analytics_tables.get("crossplatform_matched_city", pd.DataFrame())
+    matched_cnt = int(len(matches)) if matches is not None else 0
+
+    blocked_note = ""
+    if collection_log_df is not None and not collection_log_df.empty and "status" in collection_log_df:
+        blocked = collection_log_df[collection_log_df["status"].astype(str).str.lower() != "success"]
+        if not blocked.empty:
+            details = "; ".join(
+                f"{r['platform']} {r['city']} ({r['pincode']}): {r['status']}"
+                for _, r in blocked.iterrows()
+            )
+            blocked_note = f" Non-complete capture status recorded for {details}."
+
+    doc.add_paragraph(
+        f"Verification and evidence limits: {verified_ranks:,}/{total_obs:,} observations carry independently verified UI ranks, "
+        f"{verified_locs:,}/{total_obs:,} carry independently verified delivery locations, and {matched_cnt:,} eligible cross-platform "
+        f"matched-SKU comparisons pass exact location/date/identity rules. Sponsorship flags identify {sponsored_cnt:,} marked placements "
+        f"while {unknown_cnt:,} rows lack ad metadata and remain 'unknown' (not organic).{blocked_note}"
+    )
+
+
 def _build_document(
     df_clean: pd.DataFrame,
     dq_df: pd.DataFrame | None,
@@ -121,22 +265,35 @@ def _build_document(
     chart_dir: Path,
 ) -> Document:
     doc = Document()
+    _style_document(doc)
 
     doc.add_heading("Quick-Commerce Liquid Detergent Intelligence Report", level=0)
-    doc.add_paragraph(
+    subtitle = doc.add_paragraph(
         "Real-data competitive analysis of liquid laundry detergent search listings on Blinkit and Zepto."
     )
+    for run in subtitle.runs:
+        run.font.color.rgb = MUTED_SLATE
 
     doc.add_heading("1. Executive Summary", level=1)
-    doc.add_paragraph(
-        "Describe captured search observations, their pricing and evidence limitations for the selected dataset."
+    _build_executive_summary(
+        doc=doc,
+        df_clean=df_clean,
+        analytics_tables=analytics_tables,
+        collection_log_df=collection_log_df,
     )
 
     doc.add_heading("2. Data Coverage", level=1)
     doc.add_paragraph(
         "Saved response or CSV observations are processed through the project's cleaning and analytics pipeline. "
-        "Source positions and requested delivery locations require independent verification."
+        "Source positions and requested delivery locations require independent verification before cross-platform claims."
     )
+    city_cov = analytics_tables.get("locations_city", pd.DataFrame())
+    if city_cov is not None and not city_cov.empty:
+        _add_dataframe_table(
+            doc,
+            city_cov[[c for c in ["platform", "city", "pincodes_covered", "listings", "unique_skus", "in_stock_pct", "sponsored_pct"] if c in city_cov]],
+            max_rows=20,
+        )
 
     doc.add_heading("3. Data Quality Summary", level=1)
     if not df_clean.empty:
@@ -149,7 +306,7 @@ def _build_document(
         )
 
     if collection_log_df is not None and not collection_log_df.empty:
-        doc.add_heading("Collection Execution Status", level=2)
+        doc.add_heading("3.1 Collection Execution Status", level=2)
         _add_dataframe_table(
             doc,
             collection_log_df[["platform", "city", "pincode", "status", "raw_json_files_count", "items_captured", "error_message"]],
@@ -157,7 +314,7 @@ def _build_document(
         )
 
     if dq_df is not None and not dq_df.empty:
-        doc.add_heading("Data Quality Checks Summary", level=2)
+        doc.add_heading("3.2 Data Quality Checks Summary", level=2)
         _add_dataframe_table(doc, dq_df, max_rows=35)
 
     sections = [
@@ -182,25 +339,31 @@ def _build_document(
         else:
             _add_dataframe_table(doc, table[[c for c in columns if c in table]], max_rows=15)
 
-    doc.add_heading("Search ranking details", level=1)
-    doc.add_paragraph("Source positions are provisional. Verified session visibility requires complete sessions and independently verified positions. Requested locations are not confirmed delivery locations.")
-    for label, name, cols in [
-        ("Product positions", "product_rankings", ["platform", "city", "pincode", "keyword", "scrape_ts", "product_name", "brand", "source_reported_rank", "ui_verified_rank", "rank_verification_status", "sponsored_status", "capture_status"]),
-        ("Source rank distribution", "ranking_bands", ["platform", "brand", "rank_band", "observations", "verification_status"]),
-        ("Sponsored product positions", "sponsored_rankings", ["platform", "city", "product_name", "brand", "source_reported_rank", "sponsored_status"]),
-        ("Comparable verified cross-platform ranks", "crossplatform_rankings", ["city", "confirmed_pincode", "keyword", "product_identity", "blinkit_ui_rank", "zepto_ui_rank", "rank_difference", "comparison_status"]),
-    ]:
-        doc.add_heading(label, level=2)
-        table = analytics_tables.get(name, pd.DataFrame())
-        if table.empty:
-            doc.add_paragraph("No eligible observations for this selection.")
-        else:
-            _add_dataframe_table(doc, table[[c for c in cols if c in table]], max_rows=10)
-    ranking_findings = analytics_tables.get("ranking_insights", pd.DataFrame())
-    if not ranking_findings.empty:
-        doc.add_heading("Ranking findings", level=2)
-        for _, row in ranking_findings.iterrows():
-            doc.add_paragraph(f"{row['finding']} Evidence: {row['supporting_metric']}. {row['limitation']}", style="List Bullet")
+        if heading.startswith("5."):
+            doc.add_paragraph(
+                "Source positions are provisional. Verified session visibility requires complete sessions and independently "
+                "verified positions. Requested locations are not confirmed delivery locations."
+            )
+            for label, sub_name, cols in [
+                ("5.1 Product Positions", "product_rankings", ["platform", "city", "pincode", "keyword", "scrape_ts", "product_name", "brand", "source_reported_rank", "ui_verified_rank", "rank_verification_status", "sponsored_status", "capture_status"]),
+                ("5.2 Source Rank Distribution", "ranking_bands", ["platform", "brand", "rank_band", "observations", "verification_status"]),
+                ("5.3 Sponsored Product Positions", "sponsored_rankings", ["platform", "city", "product_name", "brand", "source_reported_rank", "sponsored_status"]),
+                ("5.4 Comparable Verified Cross-Platform Ranks", "crossplatform_rankings", ["city", "confirmed_pincode", "keyword", "product_identity", "blinkit_ui_rank", "zepto_ui_rank", "rank_difference", "comparison_status"]),
+            ]:
+                doc.add_heading(label, level=2)
+                sub_table = analytics_tables.get(sub_name, pd.DataFrame())
+                if sub_table.empty:
+                    doc.add_paragraph("No eligible observations for this selection.")
+                else:
+                    _add_dataframe_table(doc, sub_table[[c for c in cols if c in sub_table]], max_rows=10)
+            ranking_findings = analytics_tables.get("ranking_insights", pd.DataFrame())
+            if not ranking_findings.empty:
+                doc.add_heading("5.5 Ranking Findings", level=2)
+                for _, row in ranking_findings.iterrows():
+                    doc.add_paragraph(
+                        f"{row['finding']} Evidence: {row['supporting_metric']}. {row['limitation']}",
+                        style="List Bullet",
+                    )
 
     doc.add_heading("12. Key Business Findings", level=1)
     insights_df = analytics_tables.get("insights", pd.DataFrame())
@@ -214,6 +377,7 @@ def _build_document(
     doc.add_heading("13. Sales and Category Opportunities", level=1)
     opportunities = analytics_tables.get("commercial_opportunities", pd.DataFrame())
     _add_dataframe_table(doc, opportunities, max_rows=10)
+
     doc.add_heading("14. Prioritised Recommendations", level=1)
     recs = insights_df["recommendation"].dropna().unique().tolist() if "recommendation" in insights_df else []
     if not recs:
@@ -225,6 +389,7 @@ def _build_document(
     lim_points = [
         "Snapshots reflect point-in-time search availability and pricing at the logged UTC timestamps.",
         "Missing advertising metadata does not establish organic placement. Search positions and requested delivery locations are unverified unless independently evidenced.",
+        "Volume (INR/L) and weight (INR/kg) unit pricing are analysed separately without mass-to-volume conversion.",
     ]
     if collection_log_df is not None and not collection_log_df.empty:
         blocked = collection_log_df[collection_log_df["status"] != "success"]

@@ -7,6 +7,7 @@ from typing import Any
 
 import pandas as pd
 
+from utils.config import resolve_path
 from utils.logging_config import get_logger
 
 
@@ -114,17 +115,34 @@ def run_dq_checks(
         passed = int(mask.sum())
         add_check("evidence_quality", name, passed, total, "PASS" if passed == total else "WARN", detail)
 
-    # Raw JSON traceability on disk
-    unique_raw_files = df_clean["raw_json_file"].dropna().unique().tolist()
+    # Raw JSON traceability on disk (raw JSON payloads may be omitted in a clean clone)
+    paths_cfg = settings.get("paths", {})
+    raw_json_root = resolve_path(paths_cfg.get("raw_json_dir", "data/raw_json"), project_root)
+    has_raw_json_dir_files = raw_json_root.exists() and any(raw_json_root.rglob("*.json"))
+    recorded_raw_files = df_clean["raw_json_file"].fillna("").astype(str).str.strip()
+    all_paths_recorded = bool(recorded_raw_files.ne("").all())
+    unique_raw_files = [f for f in recorded_raw_files.unique().tolist() if f]
     missing_files = [f for f in unique_raw_files if not (project_root / f).exists()]
-    trace_ok = int(df_clean["raw_json_file"].isin([f for f in unique_raw_files if f not in missing_files]).sum())
+    trace_ok = int(recorded_raw_files.isin([f for f in unique_raw_files if f not in missing_files]).sum())
+    if trace_ok == total and not missing_files and all_paths_recorded:
+        trace_status = "PASS"
+        trace_details = f"unique_raw_files={len(unique_raw_files)}, missing=0"
+    elif not has_raw_json_dir_files and all_paths_recorded and unique_raw_files:
+        trace_status = "WARN"
+        trace_details = (
+            f"unique_raw_files={len(unique_raw_files)}, missing={len(missing_files)}; "
+            "raw JSON payloads excluded from repository clone; source path metadata retained"
+        )
+    else:
+        trace_status = "FAIL"
+        trace_details = f"unique_raw_files={len(unique_raw_files)}, missing={len(missing_files)}"
     add_check(
         "traceability",
         "raw_json_file_exists_on_disk",
         trace_ok,
         total,
-        "PASS" if trace_ok == total and not missing_files else "FAIL",
-        f"unique_raw_files={len(unique_raw_files)}, missing={len(missing_files)}",
+        trace_status,
+        trace_details,
     )
 
     # 3. Uniqueness on composite key
