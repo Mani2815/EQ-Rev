@@ -113,9 +113,44 @@ def clean_listings(df_raw: pd.DataFrame, project_root: Path | None = None) -> pd
     df["ui_verified_rank"] = asserted_ui.where(eligible_ui)
     df["rank_verification_status"] = np.where(eligible_ui, "verified", "pending")
     df["ranking_verified"] = eligible_ui
+    df["requested_city"] = df["city"]
     df["requested_pincode"] = df["pincode"]
-    df["confirmed_pincode"] = pd.NA
-    df["location_verification_status"] = "unverified"
+    resolved_loc = df.get("resolved_location", pd.Series("", index=df.index)).fillna("").astype(str).str.strip()
+    loc_evidence = df.get("location_evidence", pd.Series("", index=df.index)).fillna("").astype(str).str.strip()
+    asserted_loc_status = df.get("location_verification_status", pd.Series("unverified", index=df.index)).fillna("unverified").astype(str).str.strip().str.lower()
+    asserted_confirmed_pin = df.get("confirmed_pincode", pd.Series(pd.NA, index=df.index)).astype("string").str.strip()
+
+    def _resolved_matches_requested(resolved: str, city_val: str, pin_val: str) -> bool:
+        if not resolved:
+            return True
+        norm_res = " ".join(re.findall(r"\w+", resolved.casefold()))
+        norm_city = " ".join(re.findall(r"\w+", str(city_val).casefold()))
+        if norm_city and f" {norm_city} " not in f" {norm_res} ":
+            if not (norm_city == "bengaluru" and " bangalore " in f" {norm_res} "):
+                return False
+        pins_in_res = re.findall(r"(?<!\d)\d{6}(?!\d)", resolved)
+        if pins_in_res and any(p != str(pin_val) for p in pins_in_res):
+            return False
+        return True
+
+    loc_matches = pd.Series(
+        [
+            _resolved_matches_requested(res, c, p)
+            for res, c, p in zip(resolved_loc, df["city"], df["pincode"])
+        ],
+        index=df.index,
+    )
+    eligible_loc = (
+        asserted_loc_status.eq("verified")
+        & asserted_confirmed_pin.eq(df["pincode"].astype("string"))
+        & loc_evidence.map(evidence_exists)
+        & loc_matches
+    )
+    df["resolved_location"] = resolved_loc
+    df["location_evidence"] = loc_evidence.where(eligible_loc, "")
+    df["confirmed_pincode"] = asserted_confirmed_pin.where(eligible_loc, pd.NA)
+    df["location_verification_status"] = np.where(eligible_loc, "verified", "unverified")
+    df["inventory"] = pd.to_numeric(df.get("inventory", pd.Series(pd.NA, index=df.index)), errors="coerce").astype("Int64")
     df["in_stock"] = df["in_stock"].apply(_parse_optional_bool).astype("boolean")
     df["sponsored_status"] = df["is_sponsored"].apply(_parse_sponsored_status)
     df["is_sponsored"] = df["sponsored_status"].eq("sponsored")

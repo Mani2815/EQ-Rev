@@ -60,6 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional platform filter for collection stage.",
     )
     parser.add_argument(
+        "--city",
+        nargs="*",
+        default=None,
+        help="Optional city filter(s) for collection stage (e.g. Chennai Delhi Hyderabad Mumbai).",
+    )
+    parser.add_argument(
         "--pincode",
         default=None,
         help="Optional single pincode filter for collection stage.",
@@ -77,6 +83,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def has_platform_authorisation(settings: dict) -> bool:
+    """Return True only when explicit written platform authorisation is configured."""
+    coll_cfg = settings.get("collection", {})
+    return (
+        coll_cfg.get("written_authorisation_confirmed") is True
+        and bool(str(coll_cfg.get("written_authorisation_ref", "")).strip())
+    )
+
+
 def run_stage(
     stage: str,
     settings: dict,
@@ -85,13 +100,29 @@ def run_stage(
     pincode_filter: str | None = None,
     keyword_filter: str | None = None,
     force: bool = False,
+    city_filter: list[str] | None = None,
 ) -> None:
     """Dispatch execution to the requested pipeline stage."""
     logger = get_logger("cli")
     logger.info("Requested pipeline stage=%s (project_root=%s)", stage, project_root)
 
     if stage == "collect":
-        raise PermissionError("Live collection is disabled; obtain platform authorisation and configure an approved collection workflow.")
+        if not has_platform_authorisation(settings):
+            raise PermissionError(
+                "Live collection is disabled; obtain written platform authorisation and configure "
+                "an approved collection workflow (or use offline saved-response imports via etl.import_saved)."
+            )
+        from collectors.run_collect import run_collection
+
+        run_collection(
+            settings=settings,
+            project_root=project_root,
+            platforms_filter=platform_filter,
+            pincode_filter=pincode_filter,
+            keyword_filter=keyword_filter,
+            force=force,
+            city_filter=city_filter,
+        )
     elif stage == "parse":
         from etl.parse_raw import run_parse
 
@@ -176,6 +207,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             pincode_filter=args.pincode,
             keyword_filter=args.keyword,
             force=args.force,
+            city_filter=args.city,
         )
     except NotImplementedError as exc:
         logger.error("Stage not yet implemented: %s", exc)

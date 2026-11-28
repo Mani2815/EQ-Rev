@@ -188,9 +188,9 @@ def run_dq_checks(
             pincodes=("pincode", "nunique"),
             listings=("product_id", "count"),
             unique_skus=("product_id", "nunique"),
-            in_stock_pct=("in_stock", lambda s: round(s.mean() * 100.0, 1)),
-            sponsored_pct=("is_sponsored", lambda s: round(s.mean() * 100.0, 1)),
-            pack_parsed_pct=("pack_size_parsed", lambda s: round(s.mean() * 100.0, 1)),
+            in_stock_pct=("in_stock", lambda s: round(float(s.dropna().mean()) * 100.0, 1) if s.notna().any() else None),
+            sponsored_pct=("is_sponsored", lambda s: round(float(s.mean()) * 100.0, 1)),
+            pack_parsed_pct=("pack_size_parsed", lambda s: round(float(s.mean()) * 100.0, 1)),
         )
         .reset_index()
     )

@@ -46,6 +46,16 @@ BLOCK_TEXT_MARKERS = (
 class CollectionBlockedError(RuntimeError):
     """Raised immediately on HTTP 403/429 or CAPTCHA/bot-protection challenges."""
 
+    def __init__(
+        self,
+        message: str,
+        saved_files: list[Path] | None = None,
+        items_captured: int = 0,
+    ) -> None:
+        super().__init__(message)
+        self.saved_files = list(saved_files or [])
+        self.items_captured = int(items_captured)
+
 
 @dataclass
 class CaptureResult:
@@ -63,6 +73,11 @@ class CaptureResult:
     error_message: str
     raw_json_dir: str
     saved_files: list[Path]
+    resolved_location: str = ""
+    confirmed_pincode: str | None = None
+    location_verification_status: str = "unverified"
+    location_evidence: str = ""
+    pagination_complete: bool = False
 
 
 def jittered_delay(min_seconds: float, max_seconds: float) -> float:
@@ -326,11 +341,11 @@ class BaseCollector:
                     keyword=keyword,
                     scrape_ts=scrape_ts,
                     status="blocked",
-                    raw_json_files_count=0,
-                    items_captured=0,
+                    raw_json_files_count=len(exc.saved_files),
+                    items_captured=exc.items_captured,
                     error_message=str(exc),
                     raw_json_dir=rel_out_dir,
-                    saved_files=[],
+                    saved_files=exc.saved_files,
                 )
             except Exception as exc:
                 last_error = str(exc)

@@ -17,10 +17,12 @@ from pathlib import Path
 from typing import Any
 
 from etl.parse_raw import RAW_LISTINGS_COLUMNS, _extract_blinkit_rows
+from etl.verification import SESSION
 from utils.config import get_project_root, load_keywords
 
 MAX_BYTES = 10 * 1024 * 1024
 ALLOWED_CITIES = {"Chennai", "Delhi", "Hyderabad", "Mumbai"}
+CONFLICTING_CITIES = {"bengaluru", "bangalore", "chennai", "delhi", "hyderabad", "mumbai"}
 KEYS = ("platform", "pincode", "keyword", "product_id", "scrape_ts")
 
 
@@ -31,6 +33,11 @@ class Capture:
     sha256: str
     destination: Path
     rows: list[dict[str, Any]]
+    resolved_location: str = ""
+    confirmed_pincode: str = ""
+    location_evidence: str = ""
+    pagination_complete: bool = False
+    pagination_evidence: str = ""
 
 
 def _timestamp(value: str) -> tuple[str, str]:
@@ -91,7 +98,49 @@ def prepare_manifest(manifest_path: Path, project_root: Path) -> list[Capture]:
             raise ValueError(f"Malformed Blinkit primary card in {source.name}") from exc
         if rows is None or len(rows) != len(primary) or any(not row.get("product_id") or not row.get("product_name") or not isinstance(row.get("rank"), int) or row["rank"] < 1 for row in rows):
             raise ValueError(f"Primary card fields do not match the documented mapping: {source.name}")
-        captures.append(Capture(source, content, digest, relative, rows))
+
+        resolved_loc = str(entry.get("resolved_location") or "").strip()
+        if resolved_loc:
+            norm_res = " ".join(re.findall(r"\w+", resolved_loc.casefold()))
+            others = CONFLICTING_CITIES - {city.casefold()}
+            if f" {city.casefold()} " not in f" {norm_res} " or any(f" {other} " in f" {norm_res} " for other in others):
+                raise ValueError(f"Resolved location does not match requested city {city}: {resolved_loc!r}")
+            pins_in_res = re.findall(r"(?<!\d)\d{6}(?!\d)", resolved_loc)
+            if pins_in_res and any(p != pin for p in pins_in_res):
+                raise ValueError(f"Resolved location displays conflicting PIN for {pin}: {resolved_loc!r}")
+
+        loc_evidence = str(entry.get("location_evidence") or "").strip()
+        confirmed_pin = str(entry.get("confirmed_pincode") or "").strip()
+        if loc_evidence:
+            ev_path = (project_root / loc_evidence).resolve()
+            if not ev_path.is_relative_to(project_root.resolve()) or not ev_path.is_file() or ev_path.stat().st_size == 0:
+                raise ValueError(f"Location evidence file missing or empty inside project root: {loc_evidence}")
+            if confirmed_pin and confirmed_pin != pin:
+                raise ValueError("confirmed_pincode must match requested pincode")
+
+        pag_evidence = str(entry.get("pagination_evidence") or "").strip()
+        pag_complete = bool(entry.get("capture_complete", False))
+        if pag_complete:
+            if not pag_evidence:
+                raise ValueError("capture_complete=true requires a project-local pagination_evidence file")
+            ev_path = (project_root / pag_evidence).resolve()
+            if not ev_path.is_relative_to(project_root.resolve()) or not ev_path.is_file() or ev_path.stat().st_size == 0:
+                raise ValueError(f"Pagination evidence file missing or empty inside project root: {pag_evidence}")
+
+        captures.append(
+            Capture(
+                source,
+                content,
+                digest,
+                relative,
+                rows,
+                resolved_location=resolved_loc,
+                confirmed_pincode=confirmed_pin if loc_evidence else "",
+                location_evidence=loc_evidence,
+                pagination_complete=pag_complete,
+                pagination_evidence=pag_evidence,
+            )
+        )
     return captures
 
 
@@ -125,8 +174,73 @@ def append_captures(captures: list[Capture], project_root: Path) -> int:
         with destination.open("xb") as file:
             file.write(capture.content)
     with raw_csv.open("a", newline="", encoding="utf-8") as file:
-        csv.DictWriter(file, fieldnames=RAW_LISTINGS_COLUMNS).writerows(new_rows)
+        csv.DictWriter(file, fieldnames=RAW_LISTINGS_COLUMNS, extrasaction="ignore").writerows(new_rows)
+    _write_optional_sidecars(captures, project_root)
     return len(new_rows)
+
+
+def _append_sidecar(path: Path, fieldnames: list[str], key_cols: list[str], new_records: list[dict[str, str]]) -> None:
+    if not new_records:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing_rows: list[dict[str, str]] = []
+    seen: set[tuple[str, ...]] = set()
+    if path.exists() and path.stat().st_size > 0:
+        with path.open("r", newline="", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh)
+            for row in reader:
+                existing_rows.append(row)
+                seen.add(tuple(str(row.get(k, "")).strip() for k in key_cols))
+    to_add = [r for r in new_records if tuple(str(r.get(k, "")).strip() for k in key_cols) not in seen]
+    if not to_add and path.exists():
+        return
+    write_header = not path.exists() or path.stat().st_size == 0
+    with path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        if write_header:
+            writer.writeheader()
+        writer.writerows(to_add)
+
+
+def _write_optional_sidecars(captures: list[Capture], project_root: Path) -> None:
+    loc_rows: list[dict[str, str]] = []
+    comp_rows: list[dict[str, str]] = []
+    for capture in captures:
+        if not capture.rows:
+            continue
+        meta = capture.rows[0]
+        session = {k: str(meta.get(k, "")).strip() for k in SESSION}
+        if capture.location_evidence and capture.confirmed_pincode:
+            loc_rows.append(
+                {
+                    **session,
+                    "location_verified": "true",
+                    "confirmed_city": session["city"],
+                    "confirmed_pincode": capture.confirmed_pincode,
+                    "location_evidence": capture.location_evidence,
+                    "resolved_location": capture.resolved_location,
+                }
+            )
+        if capture.pagination_complete and capture.pagination_evidence:
+            comp_rows.append(
+                {
+                    **session,
+                    "completeness_verified": "true",
+                    "pagination_evidence": capture.pagination_evidence,
+                }
+            )
+    _append_sidecar(
+        project_root / "data/verification/location_verifications.csv",
+        SESSION + ["location_verified", "confirmed_city", "confirmed_pincode", "location_evidence", "resolved_location"],
+        SESSION,
+        loc_rows,
+    )
+    _append_sidecar(
+        project_root / "data/verification/session_completeness.csv",
+        SESSION + ["completeness_verified", "pagination_evidence"],
+        SESSION,
+        comp_rows,
+    )
 
 
 def main() -> None:

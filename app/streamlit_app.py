@@ -334,12 +334,20 @@ def comparison(ctx: dict) -> None:
     st.subheader("City coverage")
     city = st.selectbox("Select requested city", ["Bengaluru", "Chennai", "Mumbai", "Hyderabad", "Delhi"])
     city_df = df[df.city.eq(city)]
-    if city_df.empty:
-        st.info("No observations for this requested city in the current selection.")
-    else:
-        city_summary = city_df.groupby("platform", as_index=False).agg(observations=("product_id", "size"), brands=("brand", "nunique"))
-        display_table(city_summary, height=180)
-        st.caption("Counts describe requested-location captures; confirmed city-level platform comparisons require location verification.")
+    rows = []
+    for plat in ("blinkit", "zepto"):
+        sub = city_df[city_df.platform.eq(plat)]
+        rows.append(
+            {
+                "platform": plat,
+                "observations": int(len(sub)),
+                "brands": int(sub.brand.nunique()) if not sub.empty else 0,
+                "collection_status": "Collected (requested location)" if not sub.empty else "Not collected",
+            }
+        )
+    city_summary = pd.DataFrame(rows)
+    display_table(city_summary, height=180)
+    st.caption("Counts describe requested-location captures; uncollected platform/city cells are never treated as zero inventory, and confirmed city comparisons require location verification.")
     st.subheader("Comparable assortment overlap")
     overlap = tables.get("decision_comparable_assortment", pd.DataFrame())
     if overlap.empty:
@@ -355,9 +363,20 @@ def comparison(ctx: dict) -> None:
 def evidence_matrix(ctx: dict) -> pd.DataFrame:
     df = ctx["df"]
     if df.empty: return pd.DataFrame()
-    data = df.groupby(["platform", "city", "pincode", "capture_status"], dropna=False, as_index=False).agg(observations=("product_id", "size"), sponsored_markers=("is_sponsored", "sum"), verified_ui_ranks=("ranking_verified", "sum"))
-    data["location_status"] = "Requested; unverified"
-    data["source_rank_status"] = "Source positions provisional"
+    data = df.groupby(["platform", "city", "pincode", "capture_status"], dropna=False, as_index=False).agg(
+        observations=("product_id", "size"),
+        sponsored_markers=("is_sponsored", "sum"),
+        verified_ui_ranks=("ranking_verified", "sum"),
+        verified_locations=("location_verification_status", lambda s: int(s.astype(str).str.lower().eq("verified").sum())),
+    )
+    data["location_status"] = data.apply(
+        lambda r: "Verified" if r["verified_locations"] == r["observations"] and r["observations"] > 0 else "Requested; unverified",
+        axis=1,
+    )
+    data["source_rank_status"] = data.apply(
+        lambda r: "Verified" if r["verified_ui_ranks"] == r["observations"] and r["observations"] > 0 else "Source positions provisional",
+        axis=1,
+    )
     return data
 
 

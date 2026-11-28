@@ -154,6 +154,7 @@ def _extract_blinkit_rows(
                 "pack_size_raw": pack_size_raw if pack_size_raw is not None else "",
                 "in_stock": in_stock,
                 "is_sponsored": is_sponsored,
+                "inventory": inventory_count,
             }
         )
     return rows
@@ -250,6 +251,7 @@ def _extract_zepto_rows(
                     "pack_size_raw": pack_size_raw if pack_size_raw is not None else "",
                     "in_stock": in_stock,
                     "is_sponsored": is_sponsored,
+                    "inventory": int(avail_qty) if avail_qty is not None else None,
                 }
             )
     return rows
@@ -352,7 +354,7 @@ def run_parse(settings: dict[str, Any], project_root: Path) -> Path:
             new_rows.append(row)
     if new_rows or not has_csv:
         with raw_csv_path.open("a" if has_csv else "w", newline="", encoding="utf-8") as fh:
-            writer = csv.DictWriter(fh, fieldnames=RAW_LISTINGS_COLUMNS)
+            writer = csv.DictWriter(fh, fieldnames=RAW_LISTINGS_COLUMNS, extrasaction="ignore")
             if not has_csv:
                 writer.writeheader()
             writer.writerows(new_rows)

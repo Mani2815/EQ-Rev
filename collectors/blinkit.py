@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -19,6 +20,18 @@ from collectors.base import (
     utc_timestamp_compact,
     utc_timestamp_iso,
 )
+
+
+@dataclass(frozen=True)
+class LocationResolution:
+    """Structured outcome of validating Blinkit's visible delivery header."""
+
+    requested_city: str
+    requested_pincode: str
+    resolved_location: str
+    confirmed_pincode: str | None
+    location_verification_status: str
+    location_evidence: str = ""
 
 
 def _count_blinkit_products(payloads: list[dict[str, Any]]) -> int:
@@ -41,8 +54,8 @@ def _has_blinkit_next_page(payloads: list[dict[str, Any]]) -> bool:
 def _verify_delivery_address(address: str, city: str, area: str, pincode: str) -> None:
     """Fail closed unless the visible header matches the requested city and area.
 
-    A header without a PIN establishes a city/area text match only; it does not
-    independently verify the requested PIN for downstream comparisons.
+    A header without a matching 6-digit PIN establishes a city/area text match only;
+    it does not independently verify the requested PIN for downstream comparisons.
     """
     def normalise(value: str) -> str:
         return " ".join(re.findall(r"\w+", str(value).casefold()))
@@ -52,7 +65,8 @@ def _verify_delivery_address(address: str, city: str, area: str, pincode: str) -
         raise ValueError("Delivery location verification failed: missing visible address, city or area")
     if any(term in text for term in ("not serviceable", "unserviceable", "no store nearby", "not delivering", "delivery unavailable")):
         raise ValueError("Delivery location verification failed: address is not serviceable")
-    if f" {expected_city} " not in f" {text} " or f" {expected_area} " not in f" {text} ":
+    city_matches = f" {expected_city} " in f" {text} " or (expected_city == "bengaluru" and " bangalore " in f" {text} ")
+    if not city_matches or f" {expected_area} " not in f" {text} ":
         raise ValueError("Delivery location verification failed: visible address does not match the requested city and area")
     other_cities = {"bengaluru", "bangalore", "chennai", "delhi", "hyderabad", "mumbai"} - {expected_city}
     if expected_city in {"bengaluru", "bangalore"}:
@@ -64,16 +78,57 @@ def _verify_delivery_address(address: str, city: str, area: str, pincode: str) -
         raise ValueError("Delivery location verification failed: displayed PIN differs from the requested PIN")
 
 
+def resolve_delivery_location(
+    address: str,
+    city: str,
+    area: str,
+    pincode: str,
+    evidence_path: str = "",
+    project_root: Path | None = None,
+) -> LocationResolution:
+    """Validate visible delivery text and verify PIN only when supported by display and evidence."""
+    _verify_delivery_address(address, city, area, pincode)
+    cleaned = " ".join(str(address).split())
+    displayed_pins = re.findall(r"(?<!\d)\d{6}(?!\d)", cleaned)
+    has_matching_pin = str(pincode) in displayed_pins
+
+    has_valid_evidence = False
+    if evidence_path:
+        if project_root is not None:
+            base = project_root.resolve()
+            candidate = (base / evidence_path).resolve()
+            has_valid_evidence = candidate.is_relative_to(base) and candidate.is_file() and candidate.stat().st_size > 0
+        else:
+            has_valid_evidence = True
+
+    verified = has_matching_pin and has_valid_evidence
+    return LocationResolution(
+        requested_city=str(city),
+        requested_pincode=str(pincode),
+        resolved_location=cleaned,
+        confirmed_pincode=str(pincode) if verified else None,
+        location_verification_status="verified" if verified else "unverified",
+        location_evidence=evidence_path if verified else "",
+    )
+
+
 class BlinkitCollector(BaseCollector):
     """Collects Blinkit search responses via Playwright page.on('response')."""
 
     platform: str = "blinkit"
 
-    def _set_location(self, page: Page, location: dict[str, Any], blocked_state: dict[str, str | None]) -> None:
+    def _set_location(
+        self,
+        page: Page,
+        location: dict[str, Any],
+        blocked_state: dict[str, str | None],
+        evidence_rel_path: str = "",
+    ) -> LocationResolution:
         city = str(location["city"])
         pincode = str(location["pincode"])
         area = str(location["area"])
-        loc_query = f"{area}, {city}"
+        pin_query = f"{pincode}, {city}"
+        area_query = f"{area}, {city}"
 
         loc_input = page.locator("input[name='select-locality']").first
         if loc_input.count() == 0 or not loc_input.is_visible():
@@ -85,7 +140,7 @@ class BlinkitCollector(BaseCollector):
         loc_input = page.locator("input[name='select-locality']").first
         loc_input.wait_for(state="visible", timeout=self.timeout_ms)
         loc_input.click()
-        loc_input.fill(loc_query)
+        loc_input.fill(pin_query)
         page.wait_for_timeout(2500)
 
         if blocked_state["reason"]:
@@ -93,12 +148,12 @@ class BlinkitCollector(BaseCollector):
 
         sugg = page.locator("[class*='LocationSearchList__LocationDetailContainer']").first
         if sugg.count() == 0:
-            loc_input.fill(f"{pincode}, {city}")
+            loc_input.fill(area_query)
             page.wait_for_timeout(2500)
             sugg = page.locator("[class*='LocationSearchList__LocationDetailContainer']").first
 
         if sugg.count() == 0:
-            raise RuntimeError(f"No Blinkit location suggestions appeared for {loc_query!r}")
+            raise RuntimeError(f"No Blinkit location suggestions appeared for {pin_query!r} or {area_query!r}")
 
         sugg.click(timeout=self.timeout_ms)
         page.wait_for_timeout(3500)
@@ -107,8 +162,29 @@ class BlinkitCollector(BaseCollector):
         bar_text = loc_bar.inner_text(timeout=5000) if loc_bar.count() > 0 else ""
         if blocked_state["reason"]:
             raise CollectionBlockedError(blocked_state["reason"])
-        _verify_delivery_address(bar_text, city, area, pincode)
-        self.logger.info("Blinkit location bar set to: %s", " | ".join(bar_text.splitlines()))
+
+        root = getattr(self, "project_root", None)
+        saved_evidence = ""
+        if evidence_rel_path and root is not None and bar_text.strip():
+            target = Path(root) / evidence_rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(" | ".join(bar_text.splitlines()), encoding="utf-8")
+            saved_evidence = evidence_rel_path
+
+        resolution = resolve_delivery_location(
+            bar_text,
+            city=city,
+            area=area,
+            pincode=pincode,
+            evidence_path=saved_evidence,
+            project_root=Path(root) if root is not None else None,
+        )
+        self.logger.info(
+            "Blinkit location bar resolved to: %s (status=%s)",
+            resolution.resolved_location,
+            resolution.location_verification_status,
+        )
+        return resolution
 
     def _run_once(
         self,
@@ -134,6 +210,7 @@ class BlinkitCollector(BaseCollector):
         run_dt = datetime.now(timezone.utc)
         run_ts_compact = utc_timestamp_compact(run_dt)
         scrape_ts = utc_timestamp_iso(run_dt)
+        evidence_rel_path = f"data/verification/locations/blinkit_{pincode}_{run_ts_compact}.txt"
 
         def is_search_resp(resp: Response) -> bool:
             return self.search_url_pattern in resp.url
@@ -158,7 +235,12 @@ class BlinkitCollector(BaseCollector):
             if blocked_state["reason"]:
                 raise CollectionBlockedError(blocked_state["reason"])
 
-            self._set_location(page=page, location=location, blocked_state=blocked_state)
+            resolution = self._set_location(
+                page=page,
+                location=location,
+                blocked_state=blocked_state,
+                evidence_rel_path=evidence_rel_path,
+            )
             self._sleep_compliant("after Blinkit location selection")
 
             # Open search bar and submit keyword
@@ -174,7 +256,11 @@ class BlinkitCollector(BaseCollector):
             page.wait_for_timeout(4500)
 
             if blocked_state["reason"]:
-                raise CollectionBlockedError(blocked_state["reason"])
+                raise CollectionBlockedError(
+                    blocked_state["reason"],
+                    saved_files=saved_files,
+                    items_captured=_count_blinkit_products(parsed_bodies),
+                )
             check_page_for_block(page, self.platform)
 
             # Scroll to load additional pages until target_results or no next_url
@@ -190,7 +276,11 @@ class BlinkitCollector(BaseCollector):
                 page.mouse.wheel(0, 2600)
                 page.wait_for_timeout(3000)
                 if blocked_state["reason"]:
-                    raise CollectionBlockedError(blocked_state["reason"])
+                    raise CollectionBlockedError(
+                        blocked_state["reason"],
+                        saved_files=saved_files,
+                        items_captured=_count_blinkit_products(parsed_bodies),
+                    )
                 check_page_for_block(page, self.platform)
                 if len(parsed_bodies) == prev_count:
                     # Try one more scroll nudge if lazy loader didn't trigger yet
@@ -203,8 +293,17 @@ class BlinkitCollector(BaseCollector):
                     f"No Blinkit product listings captured for {city} {pincode} {keyword!r}"
                 )
 
-            status = "success" if items_captured >= self.min_results else "partial"
-            err = "" if status == "success" else f"Only {items_captured} items (< {self.min_results})"
+            pagination_complete = not _has_blinkit_next_page(parsed_bodies)
+            if items_captured < self.min_results:
+                status = "partial"
+                err = f"Only {items_captured} items (< {self.min_results})"
+            elif not pagination_complete:
+                status = "partial"
+                err = "Pagination incomplete (next_url still present)"
+            else:
+                status = "success"
+                err = ""
+
             return CaptureResult(
                 platform=self.platform,
                 city=city,
@@ -218,6 +317,11 @@ class BlinkitCollector(BaseCollector):
                 error_message=err,
                 raw_json_dir=rel_out_dir,
                 saved_files=saved_files,
+                resolved_location=resolution.resolved_location,
+                confirmed_pincode=resolution.confirmed_pincode,
+                location_verification_status=resolution.location_verification_status,
+                location_evidence=resolution.location_evidence,
+                pagination_complete=pagination_complete,
             )
         finally:
             context.close()

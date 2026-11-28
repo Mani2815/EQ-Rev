@@ -51,6 +51,7 @@ def run_collection(
     pincode_filter: str | None = None,
     keyword_filter: str | None = None,
     force: bool = False,
+    city_filter: list[str] | None = None,
 ) -> list[CaptureResult]:
     """Execute Playwright collection for all enabled (platform, location, keyword) combinations."""
     logger = get_logger("collectors.run_collect")
@@ -58,6 +59,12 @@ def run_collection(
     config_dir = project_root / "config"
     locations = _validate_locations(load_locations(config_dir))
     keywords = _validate_keywords(load_keywords(config_dir))
+
+    if city_filter:
+        wanted_cities = {str(c).strip().casefold() for c in city_filter if str(c).strip()}
+        locations = [loc for loc in locations if str(loc.get("city", "")).strip().casefold() in wanted_cities]
+        if not locations:
+            raise ValueError(f"No enabled location matched city_filter={city_filter!r}")
 
     if pincode_filter:
         locations = [loc for loc in locations if str(loc["pincode"]) == str(pincode_filter)]

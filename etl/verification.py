@@ -81,10 +81,17 @@ def attach_reviewed_evidence(df: pd.DataFrame, project_root: Path, collection_lo
     if locations.exists():
         entries = _read(locations, SESSION + ["location_verified", "confirmed_city", "confirmed_pincode", "location_evidence"])
         for row, indexes in _apply(out, entries, SESSION, locations.name):
+            resolved = str(row.get("resolved_location", "")).strip()
+            if resolved:
+                norm_res = " ".join(resolved.casefold().split())
+                if row.city.strip().casefold() not in norm_res and not (row.city.strip().casefold() == "bengaluru" and "bangalore" in norm_res):
+                    raise ValueError("Resolved location conflicts with requested city")
             if (str(row.location_verified).strip().lower() != "true" or row.confirmed_city.strip().casefold() != row.city.strip().casefold()
                     or row.confirmed_pincode.strip() != row.pincode.strip() or not _evidence_file(project_root, row.location_evidence)):
                 raise ValueError("Location verification needs matching confirmed city/PIN, true flag and non-empty project-local evidence")
             out.loc[indexes, "confirmed_pincode"] = row.confirmed_pincode
             out.loc[indexes, "location_verification_status"] = "verified"
             out.loc[indexes, "location_evidence"] = row.location_evidence
+            if resolved:
+                out.loc[indexes, "resolved_location"] = resolved
     return out

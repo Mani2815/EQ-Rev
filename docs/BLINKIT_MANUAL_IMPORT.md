@@ -18,7 +18,7 @@ Create a UTF-8 JSON manifest alongside your files. The values below are placehol
 }
 ```
 
-The PIN must be a six-digit string; the keyword must appear in `config/keywords.yaml`; timestamps must be UTC with whole-second precision. File paths are relative to the manifest, or absolute. Supported cities are Chennai, Delhi, Hyderabad and Mumbai. Multiple captures can be listed in one manifest.
+The PIN must be a six-digit string; the keyword must appear in `config/keywords.yaml`; timestamps must be UTC with whole-second precision. File paths are relative to the manifest, or absolute. Supported cities are Chennai, Delhi, Hyderabad and Mumbai. Multiple captures can be listed in one manifest. Optional manifest verification fields (`resolved_location`, `confirmed_pincode`, `location_evidence`, `capture_complete`, `pagination_evidence`) are accepted only when `resolved_location` agrees with the requested city/PIN and referenced evidence files exist inside the project; otherwise captures remain `unverified` and `partial`.
 
 Preview the validated import before writing:
 

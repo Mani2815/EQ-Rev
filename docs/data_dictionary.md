@@ -46,6 +46,13 @@ Deduplicated, standardized, liquid-laundry-detergent-filtered dataset used by an
 | `ui_verified_rank` | integer or missing | A user-reviewed UI position with an explicit verification flag and a non-empty project-local `ui_rank_evidence` file; not inferred from source rank. The pipeline checks file existence, not the truth of its contents. |
 | `ui_rank_evidence` | string | Project-relative path to the user-reviewed evidence file for an asserted UI rank; blank when unavailable. |
 | `capture_status` | string | Capture completeness/status; partial sessions do not establish complete search coverage. |
+| `requested_city` | string | Target city submitted for search capture; distinct from confirmed delivery area. |
+| `requested_pincode` | string | Requested six-digit PIN code; distinct from confirmed delivery PIN. |
+| `resolved_location` | string | Visible delivery header text observed/supplied during capture, blank if unavailable. |
+| `confirmed_pincode` | string or missing | Verified delivery PIN only when confirmed by matching display/sidecar evidence; blank otherwise. |
+| `location_verification_status` | string | `verified` only with confirmed city/PIN and local evidence file; `unverified` otherwise. |
+| `location_evidence` | string | Project-relative path to the local location confirmation artifact, blank when unavailable. |
+| `inventory` | integer or missing | Source-reported stock unit count when available; blank when omitted. |
 | `brand` | string | Canonical brand name from `config/brand_map.yaml` (or trimmed `brand_raw` if unmapped). |
 | `is_private_label` | boolean | Private-label indicator from `config/brand_map.yaml`. |
 | `brand_mapped` | boolean | `True` if `brand_raw` matched an entry in `config/brand_map.yaml`. |
