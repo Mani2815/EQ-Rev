@@ -364,44 +364,51 @@ def run_stage(
             else:
                 from collectors.run_collect import evaluate_active_platform_blocks, run_collection
 
-                log_csv_path = resolve_path(
-                    paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"),
-                    project_root,
+                logger.info(
+                    "Written authorisation verified (ref=%s); running authorised collection.",
+                    auth_reason,
                 )
-                active_platforms = list(platform_filter or [p for p in ("blinkit", "zepto") if settings.get("platforms", {}).get(p, {}).get("enabled", True)])
-                block_status = evaluate_active_platform_blocks(
+                collect_results = run_collection(
                     settings=settings,
                     project_root=project_root,
-                    active_platforms=active_platforms,
-                    log_csv_path=log_csv_path,
+                    platforms_filter=platform_filter,
+                    pincode_filter=pincode_filter,
+                    keyword_filter=keyword_filter,
                     force=force,
+                    city_filter=city_filter,
                     resume_after_access_renewal=resume_after_access_renewal,
                 )
-                if active_platforms and all(block_status[p]["blocked"] for p in active_platforms):
-                    restriction_note = "; ".join(block_status[p]["reason"] for p in active_platforms)
-                    collection_mode = "Offline (historical block active)"
-                    logger.warning(
-                        "Live collection skipped due to historical platform block (%s); continuing offline.",
-                        restriction_note,
-                    )
-                else:
+                if collect_results:
                     collection_mode = "Authorised Live"
-                    logger.info(
-                        "Written authorisation verified (ref=%s); running authorised collection.",
-                        auth_reason,
-                    )
-                    collect_results = run_collection(
-                        settings=settings,
-                        project_root=project_root,
-                        platforms_filter=platform_filter,
-                        pincode_filter=pincode_filter,
-                        keyword_filter=keyword_filter,
-                        force=force,
-                        city_filter=city_filter,
-                        resume_after_access_renewal=resume_after_access_renewal,
-                    )
                     new_capture_files = sum(r.raw_json_files_count for r in collect_results)
                     had_non_success_collection = any(r.status in {"blocked", "partial", "failed"} for r in collect_results)
+                else:
+                    log_csv_path = resolve_path(
+                        paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"),
+                        project_root,
+                    )
+                    active_platforms = list(
+                        platform_filter
+                        or [p for p in ("blinkit", "zepto") if settings.get("platforms", {}).get(p, {}).get("enabled", True)]
+                    )
+                    block_status = evaluate_active_platform_blocks(
+                        settings=settings,
+                        project_root=project_root,
+                        active_platforms=active_platforms,
+                        log_csv_path=log_csv_path,
+                        force=force,
+                        resume_after_access_renewal=resume_after_access_renewal,
+                    )
+                    blocked_reasons = [block_status[p]["reason"] for p in active_platforms if block_status[p]["blocked"]]
+                    if blocked_reasons and len(blocked_reasons) == len(active_platforms):
+                        restriction_note = "; ".join(blocked_reasons)
+                        collection_mode = "Offline (historical block active)"
+                        logger.warning(
+                            "Live collection skipped due to historical platform block (%s); continuing offline.",
+                            restriction_note,
+                        )
+                    else:
+                        collection_mode = "Authorised Live"
 
         json_files = sorted(raw_json_root.rglob("*.json")) if raw_json_root.exists() else []
 
