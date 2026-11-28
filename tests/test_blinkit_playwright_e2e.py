@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from collectors.blinkit import BlinkitCollector
+from collectors.run_collect import verify_playwright_browser
 from etl.parse_raw import run_parse
 from etl.process import run_process
 from utils.config import load_settings
@@ -335,3 +336,90 @@ def test_playwright_blinkit_stops_on_429_and_flags_incomplete_pagination(tmp_pat
         assert res.status == expected_status
         assert res.pagination_complete is expected_complete
         assert res.raw_json_files_count >= 1
+
+
+def test_playwright_chromium_launches_about_blank_cleanly() -> None:
+    pytest.importorskip("playwright.sync_api")
+    diag = verify_playwright_browser(headless=True)
+    assert diag["installed"] is True
+    assert diag["chromium_launch_ok"] is True
+    assert diag["about_blank_ok"] is True
+    assert diag["error"] == ""
+
+
+def test_playwright_blinkit_ignores_hidden_search_trigger_and_detects_api_block_envelope(tmp_path: Path) -> None:
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+    _prep_project_dir(tmp_path)
+
+    class _ChallengeHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_GET(self):
+            if self.path.startswith("/v1/layout/search"):
+                body = json.dumps({"is_success": False, "message": "Too many requests - access denied"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            html = """<!doctype html>
+<html>
+<body>
+  <div class="LocationBar__Container" id="loc-bar">Select Location</div>
+  <input name="select-locality" id="loc-input" />
+  <div id="suggestions"></div>
+  <!-- Hidden duplicate responsive trigger earlier in DOM that previously caused viewport click errors -->
+  <div class="SearchBar__Container" style="display: none;">Hidden Trigger</div>
+  <input placeholder="Search for atta dal and more" id="search-input" style="height: 32px; width: 240px;" />
+  <script>
+    const locInput = document.getElementById('loc-input');
+    const sugBox = document.getElementById('suggestions');
+    const locBar = document.getElementById('loc-bar');
+    const searchInput = document.getElementById('search-input');
+    locInput.addEventListener('input', () => {
+      sugBox.innerHTML = '<div class="LocationSearchList__LocationDetailContainer" id="sug1">Suggested</div>';
+      document.getElementById('sug1').addEventListener('click', () => {
+        locBar.innerText = 'Delivery in 10 minutes | T Nagar, Chennai 600017';
+      });
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        fetch('/v1/layout/search?q=' + encodeURIComponent(searchInput.value));
+      }
+    });
+  </script>
+</body>
+</html>"""
+            body = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _ChallengeHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        collector = BlinkitCollector(settings=_collector_settings(base_url), project_root=tmp_path)
+        with playwright_sync.sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                res = collector.collect(
+                    browser=browser,
+                    location={"city": "Chennai", "pincode": "600017", "area": "T Nagar"},
+                    keyword_cfg={"term": "liquid detergent", "slug": "liquid_detergent"},
+                )
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert res.status == "blocked"
+    assert res.raw_json_files_count == 0
+    assert "API challenge/rejection" in res.error_message

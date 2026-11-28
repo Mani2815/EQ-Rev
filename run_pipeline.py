@@ -8,36 +8,11 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from utils.config import load_locations, load_yaml, resolve_path
+from utils.config import evaluate_platform_authorisation, load_locations, resolve_path
 from utils.logging_config import get_logger, setup_logging_from_settings
 
 
 VALID_STAGES = ("collect", "parse", "process", "analyse", "report", "all")
-_PLACEHOLDER_AUTH_TOKENS = frozenset(
-    {
-        "placeholder",
-        "tbd",
-        "todo",
-        "none",
-        "null",
-        "n/a",
-        "na",
-        "test",
-        "fake",
-        "dummy",
-        "sample",
-        "example",
-        "true",
-        "false",
-        "yes",
-        "no",
-        "1",
-        "0",
-        "xxx",
-        "pending",
-        "unknown",
-    }
-)
 
 
 def _has_non_empty_raw_csv(raw_csv_path: Path) -> int:
@@ -114,55 +89,25 @@ def build_parser() -> argparse.ArgumentParser:
             "the restriction and run the offline pipeline."
         ),
     )
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help=(
+            "Run collection preflight diagnostic (Playwright/Chromium about:blank check, "
+            "written authorisation status, pending locations, and historical block status) "
+            "without initiating external marketplace requests."
+        ),
+    )
+    parser.add_argument(
+        "--resume-after-access-renewal",
+        action="store_true",
+        help=(
+            "Explicit acknowledgment to resume collection on uncollected cities after a historical "
+            "HTTP 429 block; requires valid written authorisation, renewed_access_confirmed=true + "
+            "renewed_access_ref, and >=24h cooldown while preserving the historical log row."
+        ),
+    )
     return parser
-
-
-def _effective_collection_config(settings: dict[str, Any], project_root: Path | None = None) -> dict[str, Any]:
-    """Merge optional local untracked config/authorisation.local.yaml onto settings['collection']."""
-    coll_cfg = dict(settings.get("collection", {}) or {})
-    if project_root is not None:
-        local_auth = project_root / "config" / "authorisation.local.yaml"
-        if local_auth.is_file():
-            loaded = load_yaml(local_auth)
-            local_coll = loaded.get("collection", loaded) if isinstance(loaded, dict) else {}
-            if isinstance(local_coll, dict):
-                coll_cfg.update(local_coll)
-    return coll_cfg
-
-
-def evaluate_platform_authorisation(
-    settings: dict[str, Any],
-    project_root: Path | None = None,
-) -> tuple[bool, str]:
-    """Verify explicit written platform authorisation without accepting flag-only or placeholder credentials."""
-    coll_cfg = _effective_collection_config(settings, project_root=project_root)
-    if coll_cfg.get("written_authorisation_confirmed") is not True:
-        return (
-            False,
-            "written_authorisation_confirmed is not set to true in config/settings.yaml or config/authorisation.local.yaml",
-        )
-
-    ref = str(coll_cfg.get("written_authorisation_ref") or "").strip()
-    if len(ref) < 4 or ref.casefold() in _PLACEHOLDER_AUTH_TOKENS:
-        return (
-            False,
-            "valid written_authorisation_ref is missing or a placeholder (confirmation flag alone does not authorise collection)",
-        )
-
-    auth_file = str(
-        coll_cfg.get("written_authorisation_file")
-        or coll_cfg.get("written_authorisation_evidence")
-        or ""
-    ).strip()
-    if auth_file:
-        if project_root is None:
-            return False, "written_authorisation_file specified without project_root for local verification"
-        base = project_root.resolve()
-        candidate = (base / auth_file).resolve()
-        if not candidate.is_relative_to(base) or not candidate.is_file() or candidate.stat().st_size == 0:
-            return False, f"configured written_authorisation_file missing or empty inside project root: {auth_file}"
-
-    return True, ref
 
 
 def has_platform_authorisation(settings: dict[str, Any], project_root: Path | None = None) -> bool:
@@ -330,19 +275,51 @@ def run_stage(
     force: bool = False,
     city_filter: list[str] | None = None,
     collect_if_authorized: bool = False,
+    resume_after_access_renewal: bool = False,
+    preflight_only: bool = False,
 ) -> dict[str, Any] | None:
     """Dispatch execution to the requested pipeline stage and return summary metadata for 'all'."""
     logger = get_logger("cli")
     logger.info("Requested pipeline stage=%s (project_root=%s)", stage, project_root)
 
+    if preflight_only:
+        from collectors.run_collect import format_collection_preflight, inspect_collection_preflight
+
+        diag = inspect_collection_preflight(
+            settings=settings,
+            project_root=project_root,
+            platforms_filter=platform_filter,
+            pincode_filter=pincode_filter,
+            keyword_filter=keyword_filter,
+            city_filter=city_filter,
+            force=force,
+            check_browser=True,
+            resume_after_access_renewal=resume_after_access_renewal,
+        )
+        print(format_collection_preflight(diag), flush=True)
+        return None
+
     if stage == "collect":
-        authorized, reason = evaluate_platform_authorisation(settings, project_root=project_root)
-        if not authorized:
+        from collectors.run_collect import format_collection_preflight, inspect_collection_preflight, run_collection
+
+        diag = inspect_collection_preflight(
+            settings=settings,
+            project_root=project_root,
+            platforms_filter=platform_filter,
+            pincode_filter=pincode_filter,
+            keyword_filter=keyword_filter,
+            city_filter=city_filter,
+            force=force,
+            check_browser=False,
+            resume_after_access_renewal=resume_after_access_renewal,
+        )
+        if not diag["authorisation"]["authorized"]:
+            if diag["pending_targets"] or diag["historical_blocks"]:
+                print(format_collection_preflight(diag), flush=True)
             raise PermissionError(
                 f"Live collection is disabled; obtain written platform authorisation and configure "
-                f"an approved collection workflow ({reason}; or use offline saved-response imports via etl.import_saved)."
+                f"an approved collection workflow ({diag['authorisation']['reason']}; or use offline saved-response imports via etl.import_saved)."
             )
-        from collectors.run_collect import run_collection
 
         run_collection(
             settings=settings,
@@ -352,6 +329,7 @@ def run_stage(
             keyword_filter=keyword_filter,
             force=force,
             city_filter=city_filter,
+            resume_after_access_renewal=resume_after_access_renewal,
         )
         return None
     elif stage == "parse":
@@ -387,31 +365,56 @@ def run_stage(
         had_non_success_collection = False
 
         if collect_if_authorized:
-            authorized, reason = evaluate_platform_authorisation(settings, project_root=project_root)
-            if not authorized:
-                restriction_note = reason
+            from collectors.run_collect import format_collection_preflight, inspect_collection_preflight, run_collection
+
+            diag = inspect_collection_preflight(
+                settings=settings,
+                project_root=project_root,
+                platforms_filter=platform_filter,
+                pincode_filter=pincode_filter,
+                keyword_filter=keyword_filter,
+                city_filter=city_filter,
+                force=force,
+                check_browser=False,
+                resume_after_access_renewal=resume_after_access_renewal,
+            )
+            if not diag["authorisation"]["authorized"]:
+                restriction_note = diag["authorisation"]["reason"]
                 collection_mode = "Offline (collection restricted)"
                 logger.warning(
                     "Authorised live collection requested (--collect-if-authorized), but collection is restricted (%s). "
                     "Skipping live requests and continuing in offline mode.",
-                    reason,
+                    restriction_note,
                 )
+                print(format_collection_preflight(diag), flush=True)
             else:
-                from collectors.run_collect import run_collection
-
-                collection_mode = "Authorised Live"
-                logger.info("Written authorisation verified (ref=%s); running authorised collection.", reason)
-                collect_results = run_collection(
-                    settings=settings,
-                    project_root=project_root,
-                    platforms_filter=platform_filter,
-                    pincode_filter=pincode_filter,
-                    keyword_filter=keyword_filter,
-                    force=force,
-                    city_filter=city_filter,
-                )
-                new_capture_files = sum(r.raw_json_files_count for r in collect_results)
-                had_non_success_collection = any(r.status in {"blocked", "partial", "failed"} for r in collect_results)
+                blocked_reasons = [info["reason"] for info in diag["block_status"].values() if info["blocked"]]
+                if blocked_reasons and not diag["ready_for_live_collection"]:
+                    restriction_note = "; ".join(blocked_reasons)
+                    collection_mode = "Offline (historical block active)"
+                    logger.warning(
+                        "Live collection skipped due to historical platform block (%s); continuing offline.",
+                        restriction_note,
+                    )
+                    print(format_collection_preflight(diag), flush=True)
+                else:
+                    collection_mode = "Authorised Live"
+                    logger.info(
+                        "Written authorisation verified (ref=%s); running authorised collection.",
+                        diag["authorisation"]["reason"],
+                    )
+                    collect_results = run_collection(
+                        settings=settings,
+                        project_root=project_root,
+                        platforms_filter=platform_filter,
+                        pincode_filter=pincode_filter,
+                        keyword_filter=keyword_filter,
+                        force=force,
+                        city_filter=city_filter,
+                        resume_after_access_renewal=resume_after_access_renewal,
+                    )
+                    new_capture_files = sum(r.raw_json_files_count for r in collect_results)
+                    had_non_success_collection = any(r.status in {"blocked", "partial", "failed"} for r in collect_results)
 
         json_files = sorted(raw_json_root.rglob("*.json")) if raw_json_root.exists() else []
 
@@ -494,6 +497,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             force=args.force,
             city_filter=args.city,
             collect_if_authorized=args.collect_if_authorized,
+            resume_after_access_renewal=args.resume_after_access_renewal,
+            preflight_only=args.preflight,
         )
     except NotImplementedError as exc:
         logger.error("Stage not yet implemented: %s", exc)

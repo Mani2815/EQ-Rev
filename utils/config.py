@@ -75,6 +75,87 @@ def load_brand_map(config_dir: str | Path | None = None) -> dict[str, dict[str, 
     return brands
 
 
+_PLACEHOLDER_AUTH_TOKENS = frozenset(
+    {
+        "placeholder",
+        "tbd",
+        "todo",
+        "none",
+        "null",
+        "n/a",
+        "na",
+        "test",
+        "fake",
+        "dummy",
+        "sample",
+        "example",
+        "true",
+        "false",
+        "yes",
+        "no",
+        "1",
+        "0",
+        "xxx",
+        "pending",
+        "unknown",
+    }
+)
+
+
+def is_valid_reference(value: Any) -> bool:
+    """Return True when value is a non-empty, non-placeholder written reference."""
+    ref = str(value or "").strip()
+    return len(ref) >= 4 and ref.casefold() not in _PLACEHOLDER_AUTH_TOKENS
+
+
+def effective_collection_config(settings: dict[str, Any], project_root: Path | None = None) -> dict[str, Any]:
+    """Merge optional untracked config/authorisation.local.yaml onto settings['collection']."""
+    coll_cfg = dict(settings.get("collection", {}) or {})
+    if project_root is not None:
+        local_auth = project_root / "config" / "authorisation.local.yaml"
+        if local_auth.is_file():
+            loaded = load_yaml(local_auth)
+            local_coll = loaded.get("collection", loaded) if isinstance(loaded, dict) else {}
+            if isinstance(local_coll, dict):
+                coll_cfg.update(local_coll)
+    return coll_cfg
+
+
+def evaluate_platform_authorisation(
+    settings: dict[str, Any],
+    project_root: Path | None = None,
+) -> tuple[bool, str]:
+    """Verify explicit written platform authorisation without accepting flag-only or placeholder credentials."""
+    coll_cfg = effective_collection_config(settings, project_root=project_root)
+    if coll_cfg.get("written_authorisation_confirmed") is not True:
+        return (
+            False,
+            "written_authorisation_confirmed is not set to true in config/settings.yaml or config/authorisation.local.yaml",
+        )
+
+    ref = str(coll_cfg.get("written_authorisation_ref") or "").strip()
+    if not is_valid_reference(ref):
+        return (
+            False,
+            "valid written_authorisation_ref is missing or a placeholder (confirmation flag alone does not authorise collection)",
+        )
+
+    auth_file = str(
+        coll_cfg.get("written_authorisation_file")
+        or coll_cfg.get("written_authorisation_evidence")
+        or ""
+    ).strip()
+    if auth_file:
+        if project_root is None:
+            return False, "written_authorisation_file specified without project_root for local verification"
+        base = project_root.resolve()
+        candidate = (base / auth_file).resolve()
+        if not candidate.is_relative_to(base) or not candidate.is_file() or candidate.stat().st_size == 0:
+            return False, f"configured written_authorisation_file missing or empty inside project root: {auth_file}"
+
+    return True, ref
+
+
 def resolve_path(relative_or_abs: str | Path, project_root: Path | None = None) -> Path:
     """Resolve a path relative to the project root if it is not already absolute."""
     path = Path(relative_or_abs)

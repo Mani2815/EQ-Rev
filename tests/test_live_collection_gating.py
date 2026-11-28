@@ -15,6 +15,7 @@ import pytest
 
 import collectors.base as base_mod
 from collectors.blinkit import BlinkitCollector, _count_blinkit_products
+from collectors.run_collect import format_collection_preflight, inspect_collection_preflight
 from etl.parse_raw import RAW_LISTINGS_COLUMNS
 from run_pipeline import (
     evaluate_platform_authorisation,
@@ -327,3 +328,115 @@ def test_cli_stage_all_prints_execution_summary(tmp_path: Path) -> None:
     assert "EQ-REV PIPELINE SUMMARY" in proc_auth.stdout
     assert "Collection mode: Offline (collection restricted)" in proc_auth.stdout
     assert "Execution status: PARTIAL" in proc_auth.stdout
+
+
+def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_block() -> None:
+    settings = load_settings(ROOT / "config/settings.yaml")
+    diag = inspect_collection_preflight(
+        settings=settings,
+        project_root=ROOT,
+        platforms_filter=["blinkit"],
+        check_browser=True,
+    )
+    assert diag["playwright_installed"] is True
+    assert diag["browser_check"]["about_blank_ok"] is True
+    assert diag["authorisation"]["authorized"] is False
+    assert diag["completed_count"] == 1  # Bengaluru 560034 already completed
+    pending_pins = {row["pincode"] for row in diag["pending_targets"]}
+    assert {"600017", "600040", "110001", "110016", "500081", "500034", "400050", "400076"}.issubset(pending_pins)
+    assert diag["block_status"]["blinkit"]["blocked"] is True
+    assert any(b["pincode"] == "560038" and "429" in b["error_message"] for b in diag["historical_blocks"])
+
+    text = format_collection_preflight(diag)
+    assert "EQ-REV COLLECTION PREFLIGHT DIAGNOSTIC" in text
+    assert "Chromium about:blank OK" in text
+    assert "Bengaluru 560038" in text
+
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "run_pipeline.py"), "--stage", "collect", "--preflight", "--platform", "blinkit"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert "EQ-REV COLLECTION PREFLIGHT DIAGNOSTIC" in proc.stdout
+
+
+def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal(tmp_path: Path) -> None:
+    pytest.importorskip("playwright.sync_api")
+    ws = _setup_minimal_offline_workspace(tmp_path)
+    orig_log = (ws / "data/processed/collection_log.csv").read_text(encoding="utf-8")
+    assert "blinkit,Bengaluru,560038" in orig_log and "blocked" in orig_log
+
+    # Written authorisation alone without renewed_access_confirmed + --resume-after-access-renewal keeps Blinkit blocked cleanly
+    (ws / "config/authorisation.local.yaml").write_text(
+        "collection:\n"
+        "  written_authorisation_confirmed: true\n"
+        "  written_authorisation_ref: BLINKIT-PERM-2026-88\n",
+        encoding="utf-8",
+    )
+    settings = load_settings(ws / "config/settings.yaml")
+    diag_blocked = inspect_collection_preflight(
+        settings=settings,
+        project_root=ws,
+        platforms_filter=["blinkit"],
+        city_filter=["Chennai"],
+        force=True,
+        resume_after_access_renewal=False,
+    )
+    assert diag_blocked["block_status"]["blinkit"]["blocked"] is True
+
+    # --collect-if-authorized with historical block active skips live requests and runs offline fallback cleanly
+    before_sha = hashlib.sha256((ws / "data/raw/raw_listings.csv").read_bytes()).hexdigest()
+    summary_blocked = run_stage(
+        "all",
+        settings=settings,
+        project_root=ws,
+        platform_filter=["blinkit"],
+        city_filter=["Chennai"],
+        collect_if_authorized=True,
+    )
+    assert summary_blocked is not None
+    assert summary_blocked["collection_mode"] == "Offline (historical block active)"
+    assert summary_blocked["execution_status"] == "PARTIAL"
+    assert hashlib.sha256((ws / "data/raw/raw_listings.csv").read_bytes()).hexdigest() == before_sha
+
+    # Now add explicit renewed_access confirmation (>24h after 2026-11-26T15:16:55Z) and pass resume_after_access_renewal=True
+    (ws / "config/authorisation.local.yaml").write_text(
+        "collection:\n"
+        "  written_authorisation_confirmed: true\n"
+        "  written_authorisation_ref: BLINKIT-PERM-2026-88\n"
+        "  renewed_access_confirmed: true\n"
+        "  renewed_access_ref: BLINKIT-RENEWAL-2026-01\n",
+        encoding="utf-8",
+    )
+    state = _FixtureState("Delivery in 10 minutes | T Nagar, Chennai 600017", mode="complete")
+    server = _run_server(state)
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        settings["platforms"]["blinkit"]["base_url"] = base_url
+        settings["platforms"]["blinkit"]["search_url_pattern"] = "/v1/layout/search"
+        settings["collection"].update({"delay_min_seconds": 0.0, "delay_max_seconds": 0.0, "headed": False, "timeout_ms": 5000})
+
+        summary_resumed = run_stage(
+            "all",
+            settings=settings,
+            project_root=ws,
+            platform_filter=["blinkit"],
+            city_filter=["Chennai"],
+            pincode_filter="600017",
+            collect_if_authorized=True,
+            resume_after_access_renewal=True,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert summary_resumed is not None
+    assert summary_resumed["collection_mode"] == "Authorised Live"
+    assert summary_resumed["execution_status"] == "SUCCESS"
+    # Historical HTTP 429 record in collection_log.csv is preserved intact alongside new Chennai log row
+    updated_log = (ws / "data/processed/collection_log.csv").read_text(encoding="utf-8")
+    assert "blinkit,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:16:55Z,blocked" in updated_log
+    assert "blinkit,Chennai,600017,T Nagar,liquid detergent" in updated_log

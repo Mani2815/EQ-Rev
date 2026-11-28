@@ -138,18 +138,32 @@ class BlinkitCollector(BaseCollector):
         pin_query = f"{pincode}, {city}"
         area_query = f"{area}, {city}"
 
+        def _poll_count(locator_fn, max_wait_ms: int) -> None:
+            elapsed = 0
+            step_ms = 200
+            while elapsed < max_wait_ms:
+                if blocked_state["reason"]:
+                    return
+                try:
+                    if locator_fn().count() > 0:
+                        return
+                except Exception:
+                    pass
+                page.wait_for_timeout(step_ms)
+                elapsed += step_ms
+
         loc_input = page.locator("input[name='select-locality']").first
         if loc_input.count() == 0 or not loc_input.is_visible():
             loc_bar = page.locator("[class*='LocationBar__Container']").first
             if loc_bar.count() > 0:
                 loc_bar.click(force=True, timeout=self.timeout_ms)
-                page.wait_for_timeout(1200)
+                page.wait_for_timeout(400)
 
         loc_input = page.locator("input[name='select-locality']").first
         loc_input.wait_for(state="visible", timeout=self.timeout_ms)
         loc_input.click()
         loc_input.fill(pin_query)
-        page.wait_for_timeout(2500)
+        _poll_count(lambda: page.locator("[class*='LocationSearchList__LocationDetailContainer']").first, min(self.timeout_ms, 3000))
 
         if blocked_state["reason"]:
             raise CollectionBlockedError(blocked_state["reason"])
@@ -157,17 +171,27 @@ class BlinkitCollector(BaseCollector):
         sugg = page.locator("[class*='LocationSearchList__LocationDetailContainer']").first
         if sugg.count() == 0:
             loc_input.fill(area_query)
-            page.wait_for_timeout(2500)
+            _poll_count(lambda: page.locator("[class*='LocationSearchList__LocationDetailContainer']").first, min(self.timeout_ms, 3000))
             sugg = page.locator("[class*='LocationSearchList__LocationDetailContainer']").first
 
         if sugg.count() == 0:
             raise RuntimeError(f"No Blinkit location suggestions appeared for {pin_query!r} or {area_query!r}")
 
-        sugg.click(timeout=self.timeout_ms)
-        page.wait_for_timeout(3500)
-
         loc_bar = page.locator("[class*='LocationBar__Container']").first
-        bar_text = loc_bar.inner_text(timeout=5000) if loc_bar.count() > 0 else ""
+        before_bar = loc_bar.inner_text(timeout=2000) if loc_bar.count() > 0 else ""
+        sugg.click(timeout=self.timeout_ms)
+
+        elapsed = 0
+        bar_text = before_bar
+        while elapsed < min(self.timeout_ms, 4000):
+            if blocked_state["reason"]:
+                raise CollectionBlockedError(blocked_state["reason"])
+            bar_text = loc_bar.inner_text(timeout=5000) if loc_bar.count() > 0 else ""
+            norm_bar = " ".join(bar_text.casefold().split())
+            if bar_text != before_bar or str(pincode) in norm_bar or city.casefold() in norm_bar:
+                break
+            page.wait_for_timeout(200)
+            elapsed += 200
         if blocked_state["reason"]:
             raise CollectionBlockedError(blocked_state["reason"])
 
@@ -265,17 +289,19 @@ class BlinkitCollector(BaseCollector):
             )
             self._sleep_compliant("after Blinkit location selection")
 
-            # Open search bar and submit keyword
-            search_trigger = page.locator("a[href*='/s'], [class*='SearchBar__Container']").first
-            if search_trigger.count() > 0:
-                search_trigger.click(force=True, timeout=self.timeout_ms)
-                page.wait_for_timeout(500)
-
-            search_input = page.locator(
+            # Open search bar only if a visible trigger is needed to reveal search input
+            search_input_selector = (
                 "input[placeholder*='Search' i]:visible, "
                 "input[type='search']:visible, "
                 "input[aria-label*='Search' i]:visible"
-            ).first
+            )
+            search_input = page.locator(search_input_selector).first
+            if search_input.count() == 0:
+                search_trigger = page.locator("a[href*='/s']:visible, [class*='SearchBar__Container']:visible").first
+                if search_trigger.count() > 0 and search_trigger.is_visible():
+                    search_trigger.click(force=True, timeout=self.timeout_ms)
+                    page.wait_for_timeout(300)
+                search_input = page.locator(search_input_selector).first
             if search_input.count() == 0:
                 search_input = page.locator("input:not([name='select-locality']):visible").first
             search_input.wait_for(state="visible", timeout=self.timeout_ms)

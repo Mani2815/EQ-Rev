@@ -50,11 +50,14 @@ Collector browser dependencies (`playwright`, `kaleido`) live in `requirements-c
 pip install -r requirements-collect.txt
 python -m playwright install chromium
 
-# Explicit live opt-in (runs offline fallback cleanly unless written authorisation is configured):
+# Preflight diagnostic (Chromium about:blank launch, auth check, pending PINs, historical block status):
+python run_pipeline.py --stage collect --preflight --platform blinkit
+
+# Explicit live opt-in (runs offline fallback cleanly unless written authorisation & renewed access are established):
 python run_pipeline.py --stage all --collect-if-authorized
 ```
 
-The end-to-end Playwright Chromium tests (`tests/test_blinkit_playwright_e2e.py`) verify browser startup, PIN selection/rejection, search response interception, HTTP 429 termination, incomplete pagination flags, JSON capture, and cleanup exclusively against a controlled local `127.0.0.1` HTTP test fixture (never contacting external marketplace servers).
+See [Blinkit Collection Runbook](docs/BLINKIT_COLLECTION_RUNBOOK.md) for the full preflight and post-429 access-resumption procedure. The end-to-end Playwright Chromium tests (`tests/test_blinkit_playwright_e2e.py`) verify browser startup, `about:blank` navigation, PIN selection/rejection, search response interception, HTTP 429 termination, incomplete pagination flags, JSON capture, and cleanup exclusively against a controlled local `127.0.0.1` HTTP test fixture (never contacting external marketplace servers).
 
 ## 4. Offline Pipeline & Tests
 

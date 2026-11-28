@@ -175,15 +175,30 @@ def load_completed_keys(log_csv_path: Path) -> set[tuple[str, str, str]]:
 
 def load_blocked_platforms(log_csv_path: Path) -> set[str]:
     """Return platforms that have a recorded 'blocked' status in collection_log.csv."""
+    return {row["platform"] for row in load_blocked_records(log_csv_path)}
+
+
+def load_blocked_records(log_csv_path: Path) -> list[dict[str, str]]:
+    """Return historical 'blocked' records from collection_log.csv with normalised fields."""
     if not log_csv_path.exists() or log_csv_path.stat().st_size == 0:
-        return set()
-    blocked: set[str] = set()
+        return []
+    records: list[dict[str, str]] = []
     with log_csv_path.open("r", newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         for row in reader:
-            if row.get("status") == "blocked":
-                blocked.add(str(row.get("platform", "")).strip().lower())
-    return blocked
+            if str(row.get("status", "")).strip().lower() == "blocked":
+                records.append(
+                    {
+                        "platform": str(row.get("platform", "")).strip().lower(),
+                        "city": str(row.get("city", "")).strip(),
+                        "pincode": str(row.get("pincode", "")).strip(),
+                        "area": str(row.get("area", "")).strip(),
+                        "keyword": str(row.get("keyword", "")).strip(),
+                        "scrape_ts": str(row.get("scrape_ts", "")).strip(),
+                        "error_message": str(row.get("error_message", "")).strip(),
+                    }
+                )
+    return records
 
 
 class BaseCollector:
@@ -285,6 +300,13 @@ class BaseCollector:
                     self.logger.debug("Skipping duplicate %s search response (sha256=%s)", self.platform, digest[:12])
                     return
                 payload = json.loads(raw_bytes.decode("utf-8"))
+                if isinstance(payload, dict) and payload.get("is_success") is False:
+                    err_text = json.dumps(payload).lower()
+                    if any(marker in err_text for marker in BLOCK_TEXT_MARKERS) or "429" in err_text or "403" in err_text:
+                        blocked_state["reason"] = f"API challenge/rejection payload received from {resp.url}"
+                    else:
+                        self.logger.warning("Skipping unsuccessful %s JSON payload (is_success=false) from %s", self.platform, resp.url)
+                    return
                 saved_path = self._save_raw_response(
                     out_dir=out_dir,
                     raw_bytes=raw_bytes,
