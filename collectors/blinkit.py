@@ -19,6 +19,7 @@ from collectors.base import (
     SchemaParsingError,
     check_page_for_block,
     keyword_to_slug,
+    parse_retry_after_seconds,
     utc_timestamp_compact,
     utc_timestamp_iso,
 )
@@ -174,6 +175,7 @@ class BlinkitCollector(BaseCollector):
                     category=str(blocked_state.get("category") or "search_api_rate_limit"),
                     scope=str(blocked_state.get("scope") or "platform"),
                     endpoint_url=str(blocked_state.get("endpoint") or ""),
+                    retry_after_seconds=blocked_state.get("retry_after_seconds"),
                 )
 
         if blocked_state["reason"]:
@@ -249,7 +251,7 @@ class BlinkitCollector(BaseCollector):
 
         saved_files: list[Path] = []
         parsed_bodies: list[dict[str, Any]] = []
-        blocked_state: dict[str, Any] = {"reason": None, "category": "", "scope": "", "endpoint": ""}
+        blocked_state: dict[str, Any] = {"reason": None, "category": "", "scope": "", "endpoint": "", "retry_after_seconds": None}
         capture_active = {"enabled": False}
 
         def _raise_blocked() -> None:
@@ -260,6 +262,7 @@ class BlinkitCollector(BaseCollector):
                 category=str(blocked_state.get("category") or "search_api_rate_limit"),
                 scope=str(blocked_state.get("scope") or "platform"),
                 endpoint_url=str(blocked_state.get("endpoint") or ""),
+                retry_after_seconds=blocked_state.get("retry_after_seconds"),
             )
 
         context = self._new_context(browser)
@@ -295,11 +298,15 @@ class BlinkitCollector(BaseCollector):
         try:
             resp = page.goto(self.base_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
             if resp and resp.status in self.abort_statuses:
+                retry_after_raw = resp.headers.get("retry-after", "") if hasattr(resp, "headers") else ""
+                retry_after_s = parse_retry_after_seconds(retry_after_raw)
+                ra_suffix = f" [retry-after={int(round(retry_after_s))}s]" if retry_after_s is not None else ""
                 raise CollectionBlockedError(
-                    f"HTTP {resp.status} loading {self.base_url}",
+                    f"HTTP {resp.status} loading {self.base_url}{ra_suffix}",
                     category="search_api_rate_limit",
                     scope="platform",
                     endpoint_url=self.base_url,
+                    retry_after_seconds=retry_after_s,
                 )
 
             page.wait_for_timeout(1500)

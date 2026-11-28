@@ -529,3 +529,81 @@ def test_playwright_distinguishes_unrelated_endpoint_errors_and_parsing_errors(t
 
         assert res.status == exp_status
         assert res.error_category == exp_cat
+
+
+def test_playwright_respects_retry_after_header_on_429(tmp_path: Path) -> None:
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+    _prep_project_dir(tmp_path)
+
+    class _RetryAfterHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_GET(self):
+            if self.path.startswith("/v1/layout/search"):
+                body = json.dumps({"error": "rate_limited"}).encode()
+                self.send_response(429)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Retry-After", "120")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            html = """<!doctype html>
+<html>
+<body>
+  <div class="LocationBar__Container" id="loc-bar">Select Location</div>
+  <input name="select-locality" id="loc-input" />
+  <div id="suggestions"></div>
+  <input placeholder="Search for atta dal and more" id="search-input" style="height: 32px; width: 240px;" />
+  <script>
+    const locInput = document.getElementById('loc-input');
+    const sugBox = document.getElementById('suggestions');
+    const locBar = document.getElementById('loc-bar');
+    const searchInput = document.getElementById('search-input');
+    locInput.addEventListener('input', () => {
+      sugBox.innerHTML = '<div class="LocationSearchList__LocationDetailContainer" id="sug1">Suggested</div>';
+      document.getElementById('sug1').addEventListener('click', () => {
+        locBar.innerText = 'Delivery in 10 minutes | T Nagar, Chennai 600017';
+      });
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        fetch('/v1/layout/search?q=' + encodeURIComponent(searchInput.value));
+      }
+    });
+  </script>
+</body>
+</html>"""
+            body = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _RetryAfterHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        collector = BlinkitCollector(settings=_collector_settings(base_url), project_root=tmp_path)
+        with playwright_sync.sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                res = collector.collect(
+                    browser=browser,
+                    location={"city": "Chennai", "pincode": "600017", "area": "T Nagar"},
+                    keyword_cfg={"term": "liquid detergent", "slug": "liquid_detergent"},
+                )
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert res.status == "blocked"
+    assert res.error_category == "search_api_rate_limit"
+    assert res.retry_after_seconds == 120.0
+    assert "retry-after=120s" in res.error_message

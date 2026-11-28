@@ -15,6 +15,7 @@ from collectors.base import (
     CaptureResult,
     append_collection_log,
     classify_blocked_record,
+    extract_retry_after_from_message,
     jittered_delay,
     load_blocked_platforms,
     load_blocked_records,
@@ -166,14 +167,54 @@ def evaluate_block_resumption(
     if parsed_ts is None:
         return False, f"historical block timestamp is unparseable ({latest_ts!r}); refusing automatic resumption"
 
+    retry_after_s = extract_retry_after_from_message(latest.get("error_message", ""))
+    required_cooldown = max(
+        timedelta(hours=BLOCK_COOLDOWN_HOURS),
+        timedelta(seconds=retry_after_s or 0.0),
+    )
     current = now_utc or datetime.now(timezone.utc)
-    if (current - parsed_ts) < timedelta(hours=BLOCK_COOLDOWN_HOURS):
-        return False, f"cooldown period of {int(BLOCK_COOLDOWN_HOURS)}h has not elapsed since block {latest_ts}"
+    if (current - parsed_ts) < required_cooldown:
+        return (
+            False,
+            f"cooldown period ({int(required_cooldown.total_seconds())}s required) has not elapsed since block {latest_ts}",
+        )
 
     return (
         True,
         f"resumption acknowledged via {str(coll_cfg['renewed_access_ref']).strip()} (historical block on {latest_desc} preserved in collection_log.csv)",
     )
+
+
+def evaluate_active_platform_blocks(
+    settings: dict[str, Any],
+    project_root: Path,
+    active_platforms: list[str],
+    log_csv_path: Path,
+    force: bool = False,
+    resume_after_access_renewal: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Shared platform-wide block gate used by preflight diagnostics, run_collection, and CLI."""
+    blocked_platforms_raw = load_blocked_platforms(log_csv_path)
+    blocked_records = load_blocked_records(log_csv_path)
+    status_by_platform: dict[str, dict[str, Any]] = {}
+    for plat in active_platforms:
+        if plat not in blocked_platforms_raw or (plat == "zepto" and force):
+            status_by_platform[plat] = {"blocked": False, "reason": "no active platform-wide block"}
+            continue
+        plat_records = [r for r in blocked_records if r["platform"] == plat and r.get("scope", "platform") == "platform"]
+        if not plat_records:
+            plat_records = [r for r in blocked_records if r["platform"] == plat] or [
+                {"platform": plat, "city": "", "pincode": "", "scrape_ts": "", "error_message": "logged blocked"}
+            ]
+        can_resume, resume_reason = evaluate_block_resumption(
+            platform=plat,
+            settings=settings,
+            project_root=project_root,
+            blocked_records=plat_records,
+            resume_after_access_renewal=resume_after_access_renewal,
+        )
+        status_by_platform[plat] = {"blocked": not can_resume, "reason": resume_reason}
+    return status_by_platform
 
 
 def _select_targets(
@@ -252,7 +293,6 @@ def inspect_collection_preflight(
         project_root,
     )
     completed = set() if force else load_completed_keys(log_csv_path)
-    blocked_platforms_raw = load_blocked_platforms(log_csv_path)
     blocked_records = load_blocked_records(log_csv_path)
 
     playwright_installed = sync_playwright is not None
@@ -285,22 +325,14 @@ def inspect_collection_preflight(
                 else:
                     pending_targets.append(entry)
 
-    block_status: dict[str, dict[str, Any]] = {}
-    for plat in active_platforms:
-        if plat not in blocked_platforms_raw or (plat == "zepto" and force):
-            block_status[plat] = {"blocked": False, "reason": "no active historical block"}
-            continue
-        plat_records = [r for r in blocked_records if r["platform"] == plat]
-        if not plat_records:
-            plat_records = [{"platform": plat, "city": "", "pincode": "", "scrape_ts": "", "error_message": "logged blocked"}]
-        can_resume, resume_reason = evaluate_block_resumption(
-            platform=plat,
-            settings=settings,
-            project_root=project_root,
-            blocked_records=plat_records,
-            resume_after_access_renewal=resume_after_access_renewal,
-        )
-        block_status[plat] = {"blocked": not can_resume, "reason": resume_reason}
+    block_status = evaluate_active_platform_blocks(
+        settings=settings,
+        project_root=project_root,
+        active_platforms=active_platforms,
+        log_csv_path=log_csv_path,
+        force=force,
+        resume_after_access_renewal=resume_after_access_renewal,
+    )
 
     blocking_reasons: list[str] = []
     if not playwright_installed:
@@ -377,7 +409,12 @@ def format_collection_preflight(diag: dict[str, Any]) -> str:
         for plat, info in sorted(diag["block_status"].items())
         if info["blocked"]
     ]
-    block_gate_line = "; ".join(active_blocks) if active_blocks else "No active historical platform block"
+    if active_blocks:
+        block_gate_line = "; ".join(active_blocks)
+    elif skipped_blocked:
+        block_gate_line = f"No active platform-wide block ({len(skipped_blocked)} historical session block isolated per PIN)"
+    else:
+        block_gate_line = "No active platform-wide block"
     reasons = "; ".join(diag["blocking_reasons"]) if diag["blocking_reasons"] else "None (ready for authorised live run)"
 
     return "\n".join(
@@ -432,12 +469,15 @@ def run_collection(
         project_root,
     )
     completed = set() if force else load_completed_keys(log_csv_path)
-    blocked_platforms = load_blocked_platforms(log_csv_path)
     blocked_records = load_blocked_records(log_csv_path)
-    if force:
-        # --force is not permission to clear the recorded Blinkit 429 block.
-        # Keep the historical Zepto behaviour unchanged.
-        blocked_platforms.discard("zepto")
+    block_status = evaluate_active_platform_blocks(
+        settings=settings,
+        project_root=project_root,
+        active_platforms=active_platforms,
+        log_csv_path=log_csv_path,
+        force=force,
+        resume_after_access_renewal=resume_after_access_renewal,
+    )
 
     collectors = {
         "blinkit": BlinkitCollector(settings=settings, project_root=project_root),
@@ -452,25 +492,19 @@ def run_collection(
     results: list[CaptureResult] = []
     platforms_to_run = []
     for platform in active_platforms:
-        if platform in blocked_platforms:
-            plat_records = [r for r in blocked_records if r["platform"] == platform]
-            if not plat_records:
-                plat_records = [{"platform": platform, "city": "", "pincode": "", "scrape_ts": "", "error_message": "logged blocked"}]
-            can_resume, resume_reason = evaluate_block_resumption(
-                platform=platform,
-                settings=settings,
-                project_root=project_root,
-                blocked_records=plat_records,
-                resume_after_access_renewal=resume_after_access_renewal,
+        if block_status[platform]["blocked"]:
+            logger.warning(
+                "Skipping platform %s (%s).",
+                platform,
+                block_status[platform]["reason"],
             )
-            if not can_resume:
-                logger.warning(
-                    "Skipping platform %s (%s).",
-                    platform,
-                    resume_reason,
-                )
-                continue
-            logger.info("Resuming %s collection cleanly: %s", platform, resume_reason)
+            continue
+        elif any(r["platform"] == platform for r in blocked_records):
+            logger.info(
+                "Proceeding for %s on unblocked targets (%d endpoint-session record(s) isolated per PIN).",
+                platform,
+                sum(1 for r in blocked_records if r["platform"] == platform),
+            )
         # Check if all combinations for this platform are already completed
         pending = [
             (str(loc["pincode"]), str(kw["term"]))

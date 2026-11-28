@@ -345,7 +345,8 @@ def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_b
     pending_pins = {row["pincode"] for row in diag["pending_targets"]}
     assert pending_pins == {"600017", "600040", "110001", "110016", "500081", "500034", "400050", "400076"}
     assert {row["pincode"] for row in diag["skipped_blocked_targets"]} == {"560038"}
-    assert diag["block_status"]["blinkit"]["blocked"] is True
+    # /v5/carts HTTP 429 on Bengaluru 560038 is endpoint-session scoped, NOT a platform-wide Search API block
+    assert diag["block_status"]["blinkit"]["blocked"] is False
     hist = diag["historical_blocks"][0]
     assert hist["pincode"] == "560038" and "429" in hist["error_message"]
     assert hist["category"] == "unrelated_endpoint_rate_limit"
@@ -357,6 +358,7 @@ def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_b
     assert "Chromium about:blank OK" in text
     assert "Pending targets (8):" in text
     assert "Skipped historical blocked targets (1): blinkit: Bengaluru 560038" in text
+    assert "No active platform-wide block" in text
     assert "unrelated_endpoint_rate_limit" in text
 
     proc = subprocess.run(
@@ -374,9 +376,9 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
     pytest.importorskip("playwright.sync_api")
     ws = _setup_minimal_offline_workspace(tmp_path)
     orig_log = (ws / "data/processed/collection_log.csv").read_text(encoding="utf-8")
-    assert "blinkit,Bengaluru,560038" in orig_log and "blocked" in orig_log
+    assert "blinkit,Bengaluru,560038" in orig_log and "/v5/carts" in orig_log
 
-    # Written authorisation alone without renewed_access_confirmed + --resume-after-access-renewal keeps Blinkit blocked cleanly
+    # Part A: Historical /v5/carts 429 on 560038 keeps 560038 isolated without blocking Chennai platform-wide
     (ws / "config/authorisation.local.yaml").write_text(
         "collection:\n"
         "  written_authorisation_confirmed: true\n"
@@ -384,7 +386,26 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
         encoding="utf-8",
     )
     settings = load_settings(ws / "config/settings.yaml")
-    diag_blocked = inspect_collection_preflight(
+    diag_carts_only = inspect_collection_preflight(
+        settings=settings,
+        project_root=ws,
+        platforms_filter=["blinkit"],
+        city_filter=["Bengaluru", "Chennai"],
+        resume_after_access_renewal=False,
+    )
+    assert diag_carts_only["block_status"]["blinkit"]["blocked"] is False
+    assert {r["pincode"] for r in diag_carts_only["skipped_blocked_targets"]} == {"560038"}
+    assert {r["pincode"] for r in diag_carts_only["pending_targets"]} == {"600017", "600040"}
+
+    # Part B: Genuine Search API 429 with Retry-After IS platform-wide and enforces cooldown + renewal
+    with (ws / "data/processed/collection_log.csv").open("a", newline="", encoding="utf-8") as fh:
+        fh.write(
+            "blinkit,Chennai,600040,Anna Nagar,liquid detergent,2026-11-26T15:00:00Z,blocked,0,0,"
+            "HTTP 429 on search API https://blinkit.com/v1/layout/search [retry-after=90000s],"
+            "data/raw_json/blinkit/Chennai/600040/liquid_detergent\n"
+        )
+
+    diag_search_block = inspect_collection_preflight(
         settings=settings,
         project_root=ws,
         platforms_filter=["blinkit"],
@@ -392,9 +413,8 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
         force=True,
         resume_after_access_renewal=False,
     )
-    assert diag_blocked["block_status"]["blinkit"]["blocked"] is True
+    assert diag_search_block["block_status"]["blinkit"]["blocked"] is True
 
-    # --collect-if-authorized with historical block active skips live requests and runs offline fallback cleanly
     before_sha = hashlib.sha256((ws / "data/raw/raw_listings.csv").read_bytes()).hexdigest()
     summary_blocked = run_stage(
         "all",
@@ -409,7 +429,11 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
     assert summary_blocked["execution_status"] == "PARTIAL"
     assert hashlib.sha256((ws / "data/raw/raw_listings.csv").read_bytes()).hexdigest() == before_sha
 
-    # Now add explicit renewed_access confirmation (>24h after 2026-11-26T15:16:55Z) and pass resume_after_access_renewal=True
+    # Retry-After (90000s = 25h) still blocks if less than 25h elapsed, even with renewal flag
+    from datetime import datetime, timezone
+    from collectors.base import load_blocked_records
+    from collectors.run_collect import evaluate_block_resumption
+
     (ws / "config/authorisation.local.yaml").write_text(
         "collection:\n"
         "  written_authorisation_confirmed: true\n"
@@ -418,6 +442,18 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
         "  renewed_access_ref: BLINKIT-RENEWAL-2026-01\n",
         encoding="utf-8",
     )
+    plat_blocks = [r for r in load_blocked_records(ws / "data/processed/collection_log.csv") if r["scope"] == "platform"]
+    ok_early, early_reason = evaluate_block_resumption(
+        "blinkit",
+        settings,
+        ws,
+        plat_blocks,
+        resume_after_access_renewal=True,
+        now_utc=datetime(2026, 11, 27, 15, 30, 0, tzinfo=timezone.utc),  # 24.5h elapsed < 25h Retry-After
+    )
+    assert ok_early is False and "90000s" in early_reason
+
+    # After Retry-After (25h+) AND genuine renewal + permission, live fixture collection runs and flows to ETL
     state = _FixtureState("Delivery in 10 minutes | T Nagar, Chennai 600017", mode="complete")
     server = _run_server(state)
     base_url = f"http://127.0.0.1:{server.server_port}"
@@ -443,7 +479,9 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
     assert summary_resumed is not None
     assert summary_resumed["collection_mode"] == "Authorised Live"
     assert summary_resumed["execution_status"] == "SUCCESS"
-    # Historical HTTP 429 record in collection_log.csv is preserved intact alongside new Chennai log row
+    # Existing 636 observations preserved alongside 22 newly captured Chennai rows, and all historical blocked rows kept
+    raw_df = pd.read_csv(ws / "data/raw/raw_listings.csv", dtype={"pincode": str, "product_id": str})
+    assert len(raw_df) == 636 + 22
     updated_log = (ws / "data/processed/collection_log.csv").read_text(encoding="utf-8")
     assert "blinkit,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:16:55Z,blocked" in updated_log
     assert "blinkit,Chennai,600017,T Nagar,liquid detergent" in updated_log

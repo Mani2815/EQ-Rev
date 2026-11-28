@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 import re
@@ -57,6 +58,7 @@ class CollectionBlockedError(RuntimeError):
         category: str = "search_api_rate_limit",
         scope: str = "platform",
         endpoint_url: str = "",
+        retry_after_seconds: float | None = None,
     ) -> None:
         super().__init__(message)
         self.saved_files = list(saved_files or [])
@@ -64,6 +66,7 @@ class CollectionBlockedError(RuntimeError):
         self.category = category
         self.scope = scope
         self.endpoint_url = endpoint_url
+        self.retry_after_seconds = retry_after_seconds
 
 
 class LocationSelectionError(ValueError):
@@ -101,6 +104,7 @@ class CaptureResult:
     pagination_complete: bool = False
     pagination_evidence: str = ""
     error_category: str = ""
+    retry_after_seconds: float | None = None
 
 
 def jittered_delay(min_seconds: float, max_seconds: float) -> float:
@@ -196,9 +200,46 @@ def load_completed_keys(log_csv_path: Path) -> set[tuple[str, str, str]]:
     return completed
 
 
+def parse_retry_after_seconds(value: str | None, now_utc: datetime | None = None) -> float | None:
+    """Parse HTTP Retry-After header (seconds or HTTP-date) into non-negative seconds."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw.isdigit():
+        return float(max(0, int(raw)))
+    try:
+        target_dt = parsedate_to_datetime(raw)
+        if target_dt.tzinfo is None:
+            target_dt = target_dt.replace(tzinfo=timezone.utc)
+        ref = now_utc or datetime.now(timezone.utc)
+        return max(0.0, (target_dt.astimezone(timezone.utc) - ref).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def extract_retry_after_from_message(message: str) -> float | None:
+    """Extract Retry-After delay recorded in a collection_log error_message."""
+    match = re.search(r"retry-after=([0-9]+(?:\.[0-9]+)?)s", str(message or ""), re.IGNORECASE)
+    if match:
+        try:
+            return max(0.0, float(match.group(1)))
+        except ValueError:
+            return None
+    return None
+
+
 def load_blocked_platforms(log_csv_path: Path) -> set[str]:
-    """Return platforms that have a recorded 'blocked' status in collection_log.csv."""
-    return {row["platform"] for row in load_blocked_records(log_csv_path)}
+    """Return platforms with platform-wide historical blocks (search API / document / CAPTCHA).
+
+    Unrelated single-endpoint 429s (for example /v5/carts on a single PIN) remain
+    recorded per-(platform, pincode, keyword) in blocked records without poisoning
+    unrelated cities platform-wide.
+    """
+    return {
+        row["platform"]
+        for row in load_blocked_records(log_csv_path)
+        if row.get("scope", "platform") == "platform"
+    }
 
 
 SEARCH_ENDPOINT_HINTS = ("/v1/layout/search", "/search-federator-service/api/v1/search")
@@ -360,23 +401,29 @@ class BaseCollector:
             req_type = str(getattr(getattr(resp, "request", None), "resource_type", "") or "").lower()
 
             if resp.status in self.abort_statuses:
+                retry_after_raw = resp.headers.get("retry-after", "") if hasattr(resp, "headers") else ""
+                retry_after_s = parse_retry_after_seconds(retry_after_raw)
+                ra_suffix = f" [retry-after={int(round(retry_after_s))}s]" if retry_after_s is not None else ""
                 if is_target or is_search_api:
-                    blocked_state["reason"] = f"HTTP {resp.status} on search API {resp.url}"
+                    blocked_state["reason"] = f"HTTP {resp.status} on search API {resp.url}{ra_suffix}"
                     blocked_state["category"] = "search_api_rate_limit"
                     blocked_state["scope"] = "platform"
                     blocked_state["endpoint"] = resp.url
+                    blocked_state["retry_after_seconds"] = retry_after_s
                     return
                 if host_matches and req_type == "document":
-                    blocked_state["reason"] = f"HTTP {resp.status} on document {resp.url}"
+                    blocked_state["reason"] = f"HTTP {resp.status} on document {resp.url}{ra_suffix}"
                     blocked_state["category"] = "search_api_rate_limit"
                     blocked_state["scope"] = "platform"
                     blocked_state["endpoint"] = resp.url
+                    blocked_state["retry_after_seconds"] = retry_after_s
                     return
                 if host_matches:
-                    blocked_state["reason"] = f"HTTP {resp.status} received from non-search endpoint {resp.url}"
+                    blocked_state["reason"] = f"HTTP {resp.status} received from non-search endpoint {resp.url}{ra_suffix}"
                     blocked_state["category"] = "unrelated_endpoint_rate_limit"
                     blocked_state["scope"] = "endpoint_session"
                     blocked_state["endpoint"] = resp.url
+                    blocked_state["retry_after_seconds"] = retry_after_s
                     return
 
             if not is_target:
@@ -488,6 +535,7 @@ class BaseCollector:
                     raw_json_dir=rel_out_dir,
                     saved_files=exc.saved_files,
                     error_category=exc.category,
+                    retry_after_seconds=exc.retry_after_seconds,
                 )
             except LocationSelectionError as exc:
                 last_error = f"[location_selection_failure] {exc}"

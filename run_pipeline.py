@@ -300,26 +300,13 @@ def run_stage(
         return None
 
     if stage == "collect":
-        from collectors.run_collect import format_collection_preflight, inspect_collection_preflight, run_collection
-
-        diag = inspect_collection_preflight(
-            settings=settings,
-            project_root=project_root,
-            platforms_filter=platform_filter,
-            pincode_filter=pincode_filter,
-            keyword_filter=keyword_filter,
-            city_filter=city_filter,
-            force=force,
-            check_browser=False,
-            resume_after_access_renewal=resume_after_access_renewal,
-        )
-        if not diag["authorisation"]["authorized"]:
-            if diag["pending_targets"] or diag["historical_blocks"]:
-                print(format_collection_preflight(diag), flush=True)
+        authorized, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
+        if not authorized:
             raise PermissionError(
                 f"Live collection is disabled; obtain written platform authorisation and configure "
-                f"an approved collection workflow ({diag['authorisation']['reason']}; or use offline saved-response imports via etl.import_saved)."
+                f"an approved collection workflow ({auth_reason}; or use offline saved-response imports via etl.import_saved)."
             )
+        from collectors.run_collect import run_collection
 
         run_collection(
             settings=settings,
@@ -365,43 +352,43 @@ def run_stage(
         had_non_success_collection = False
 
         if collect_if_authorized:
-            from collectors.run_collect import format_collection_preflight, inspect_collection_preflight, run_collection
-
-            diag = inspect_collection_preflight(
-                settings=settings,
-                project_root=project_root,
-                platforms_filter=platform_filter,
-                pincode_filter=pincode_filter,
-                keyword_filter=keyword_filter,
-                city_filter=city_filter,
-                force=force,
-                check_browser=False,
-                resume_after_access_renewal=resume_after_access_renewal,
-            )
-            if not diag["authorisation"]["authorized"]:
-                restriction_note = diag["authorisation"]["reason"]
+            authorized, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
+            if not authorized:
+                restriction_note = auth_reason
                 collection_mode = "Offline (collection restricted)"
                 logger.warning(
                     "Authorised live collection requested (--collect-if-authorized), but collection is restricted (%s). "
                     "Skipping live requests and continuing in offline mode.",
                     restriction_note,
                 )
-                print(format_collection_preflight(diag), flush=True)
             else:
-                blocked_reasons = [info["reason"] for info in diag["block_status"].values() if info["blocked"]]
-                if blocked_reasons and not diag["ready_for_live_collection"]:
-                    restriction_note = "; ".join(blocked_reasons)
+                from collectors.run_collect import evaluate_active_platform_blocks, run_collection
+
+                log_csv_path = resolve_path(
+                    paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"),
+                    project_root,
+                )
+                active_platforms = list(platform_filter or [p for p in ("blinkit", "zepto") if settings.get("platforms", {}).get(p, {}).get("enabled", True)])
+                block_status = evaluate_active_platform_blocks(
+                    settings=settings,
+                    project_root=project_root,
+                    active_platforms=active_platforms,
+                    log_csv_path=log_csv_path,
+                    force=force,
+                    resume_after_access_renewal=resume_after_access_renewal,
+                )
+                if active_platforms and all(block_status[p]["blocked"] for p in active_platforms):
+                    restriction_note = "; ".join(block_status[p]["reason"] for p in active_platforms)
                     collection_mode = "Offline (historical block active)"
                     logger.warning(
                         "Live collection skipped due to historical platform block (%s); continuing offline.",
                         restriction_note,
                     )
-                    print(format_collection_preflight(diag), flush=True)
                 else:
                     collection_mode = "Authorised Live"
                     logger.info(
                         "Written authorisation verified (ref=%s); running authorised collection.",
-                        diag["authorisation"]["reason"],
+                        auth_reason,
                     )
                     collect_results = run_collection(
                         settings=settings,
