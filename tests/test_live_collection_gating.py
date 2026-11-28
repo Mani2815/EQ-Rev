@@ -343,14 +343,21 @@ def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_b
     assert diag["authorisation"]["authorized"] is False
     assert diag["completed_count"] == 1  # Bengaluru 560034 already completed
     pending_pins = {row["pincode"] for row in diag["pending_targets"]}
-    assert {"600017", "600040", "110001", "110016", "500081", "500034", "400050", "400076"}.issubset(pending_pins)
+    assert pending_pins == {"600017", "600040", "110001", "110016", "500081", "500034", "400050", "400076"}
+    assert {row["pincode"] for row in diag["skipped_blocked_targets"]} == {"560038"}
     assert diag["block_status"]["blinkit"]["blocked"] is True
-    assert any(b["pincode"] == "560038" and "429" in b["error_message"] for b in diag["historical_blocks"])
+    hist = diag["historical_blocks"][0]
+    assert hist["pincode"] == "560038" and "429" in hist["error_message"]
+    assert hist["category"] == "unrelated_endpoint_rate_limit"
+    assert hist["scope"] == "endpoint_session"
+    assert "/v5/carts" in hist["endpoint"]
 
     text = format_collection_preflight(diag)
     assert "EQ-REV COLLECTION PREFLIGHT DIAGNOSTIC" in text
     assert "Chromium about:blank OK" in text
-    assert "Bengaluru 560038" in text
+    assert "Pending targets (8):" in text
+    assert "Skipped historical blocked targets (1): blinkit: Bengaluru 560038" in text
+    assert "unrelated_endpoint_rate_limit" in text
 
     proc = subprocess.run(
         [sys.executable, str(ROOT / "run_pipeline.py"), "--stage", "collect", "--preflight", "--platform", "blinkit"],
@@ -440,3 +447,81 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
     updated_log = (ws / "data/processed/collection_log.csv").read_text(encoding="utf-8")
     assert "blinkit,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:16:55Z,blocked" in updated_log
     assert "blinkit,Chennai,600017,T Nagar,liquid detergent" in updated_log
+
+
+def test_location_parsing_and_browser_errors_do_not_block_unrelated_locations(monkeypatch, tmp_path: Path) -> None:
+    import collectors.run_collect as run_collect
+    from collectors.base import CaptureResult, load_blocked_platforms
+
+    (tmp_path / "config").mkdir()
+    for name in ("settings.yaml", "brand_map.yaml", "keywords.yaml"):
+        shutil.copy2(ROOT / "config" / name, tmp_path / "config" / name)
+    (tmp_path / "config/locations.yaml").write_text(
+        "locations:\n"
+        "  - {city: Chennai, pincode: '600017', area: T Nagar, lat: 13.0, lon: 80.2, enabled: true}\n"
+        "  - {city: Chennai, pincode: '600040', area: Anna Nagar, lat: 13.1, lon: 80.2, enabled: true}\n"
+        "  - {city: Delhi, pincode: '110001', area: CP, lat: 28.6, lon: 77.2, enabled: true}\n"
+        "  - {city: Delhi, pincode: '110016', area: Hauz Khas, lat: 28.5, lon: 77.2, enabled: true}\n",
+        encoding="utf-8",
+    )
+    settings = load_settings(tmp_path / "config/settings.yaml")
+    settings["collection"].update({"delay_min_seconds": 0.0, "delay_max_seconds": 0.0, "headed": False})
+
+    outcomes = {
+        "600017": ("failed", "location_selection_failure", "[location_selection_failure] address mismatch"),
+        "600040": ("failed", "parsing_error", "[parsing_error] zero product cards"),
+        "110001": ("failed", "browser_error", "[browser_error] navigation timeout"),
+        "110016": ("success", "", ""),
+    }
+
+    class _FakeCollector:
+        def __init__(self, settings, project_root):
+            pass
+
+        def collect(self, browser, location, keyword_cfg):
+            pin = str(location["pincode"])
+            st, cat, err = outcomes[pin]
+            return CaptureResult(
+                platform="blinkit",
+                city=location["city"],
+                pincode=pin,
+                area=location["area"],
+                keyword=keyword_cfg["term"],
+                scrape_ts="2026-11-28T09:00:00Z",
+                status=st,
+                raw_json_files_count=1 if st == "success" else 0,
+                items_captured=22 if st == "success" else 0,
+                error_message=err,
+                raw_json_dir="data/raw_json/blinkit",
+                saved_files=[],
+                error_category=cat,
+            )
+
+    class _FakeBrowser:
+        def __init__(self):
+            self.chromium = self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def launch(self, headless=True):
+            return self
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(run_collect, "BlinkitCollector", _FakeCollector)
+    monkeypatch.setattr(run_collect, "ZeptoCollector", _FakeCollector)
+    monkeypatch.setattr(run_collect, "sync_playwright", lambda: _FakeBrowser())
+
+    results = run_collect.run_collection(settings=settings, project_root=tmp_path, platforms_filter=["blinkit"])
+    assert [(r.pincode, r.status, r.error_category) for r in results] == [
+        ("600017", "failed", "location_selection_failure"),
+        ("600040", "failed", "parsing_error"),
+        ("110001", "failed", "browser_error"),
+        ("110016", "success", ""),
+    ]
+    assert load_blocked_platforms(tmp_path / "data/processed/collection_log.csv") == set()

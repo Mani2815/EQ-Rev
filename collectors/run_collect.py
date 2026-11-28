@@ -14,6 +14,7 @@ except ModuleNotFoundError:  # pragma: no cover - optional for offline-only test
 from collectors.base import (
     CaptureResult,
     append_collection_log,
+    classify_blocked_record,
     jittered_delay,
     load_blocked_platforms,
     load_blocked_records,
@@ -138,7 +139,11 @@ def evaluate_block_resumption(
 
     latest = plat_blocks[-1]
     latest_ts = latest.get("scrape_ts", "")
-    latest_desc = f"{latest.get('city', '')} {latest.get('pincode', '')} at {latest_ts or 'unknown time'} ({latest.get('error_message', '')})"
+    info = classify_blocked_record(latest) if "category" not in latest else latest
+    latest_desc = (
+        f"{latest.get('city', '')} {latest.get('pincode', '')} at {latest_ts or 'unknown time'} "
+        f"[{info.get('category', 'blocked')}, scope={info.get('scope', 'platform')}: {latest.get('error_message', '')}]"
+    )
 
     if not resume_after_access_renewal:
         return (
@@ -254,25 +259,31 @@ def inspect_collection_preflight(
     browser_check = verify_playwright_browser(headless=True) if check_browser else None
     auth_ok, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
 
+    blocked_keys = {
+        (b["platform"], b["pincode"], b["keyword"])
+        for b in blocked_records
+    }
     pending_targets: list[dict[str, str]] = []
+    skipped_blocked_targets: list[dict[str, str]] = []
     completed_count = 0
     for plat in active_platforms:
         for loc in locations:
             pin = str(loc["pincode"])
             for kw in keywords:
                 term = str(kw["term"])
+                entry = {
+                    "platform": plat,
+                    "city": str(loc["city"]),
+                    "pincode": pin,
+                    "area": str(loc["area"]),
+                    "keyword": term,
+                }
                 if (plat, pin, term) in completed:
                     completed_count += 1
+                elif (plat, pin, term) in blocked_keys and (not force or str(pincode_filter or "") != pin):
+                    skipped_blocked_targets.append(entry)
                 else:
-                    pending_targets.append(
-                        {
-                            "platform": plat,
-                            "city": str(loc["city"]),
-                            "pincode": pin,
-                            "area": str(loc["area"]),
-                            "keyword": term,
-                        }
-                    )
+                    pending_targets.append(entry)
 
     block_status: dict[str, dict[str, Any]] = {}
     for plat in active_platforms:
@@ -313,6 +324,7 @@ def inspect_collection_preflight(
         "active_platforms": active_platforms,
         "completed_count": completed_count,
         "pending_targets": pending_targets,
+        "skipped_blocked_targets": skipped_blocked_targets,
         "historical_blocks": blocked_records,
         "block_status": block_status,
         "blocking_reasons": blocking_reasons,
@@ -333,27 +345,27 @@ def format_collection_preflight(diag: dict[str, Any]) -> str:
     auth = diag["authorisation"]
     auth_line = f"Authorised (ref={auth['reason']})" if auth["authorized"] else f"NOT authorised ({auth['reason']})"
 
+    def _group_targets(items: list[dict[str, str]]) -> str:
+        grouped: dict[str, list[str]] = {}
+        for row in items:
+            grouped.setdefault(row["platform"], []).append(f"{row['city']} {row['pincode']}")
+        return (
+            "; ".join(f"{plat}: {', '.join(locs)}" for plat, locs in sorted(grouped.items()))
+            if grouped
+            else "None"
+        )
+
     pending = diag["pending_targets"]
-    blocked_keys = {
-        (b["platform"], b["pincode"], b["keyword"])
-        for b in diag["historical_blocks"]
-    }
-    pending_by_plat: dict[str, list[str]] = {}
-    for row in pending:
-        label = f"{row['city']} {row['pincode']}"
-        if (row["platform"], row["pincode"], row["keyword"]) in blocked_keys:
-            label += " [blocked-in-log]"
-        pending_by_plat.setdefault(row["platform"], []).append(label)
-    pending_desc = (
-        "; ".join(f"{plat}: {', '.join(locs)}" for plat, locs in sorted(pending_by_plat.items()))
-        if pending_by_plat
-        else "None"
-    )
+    pending_desc = _group_targets(pending)
+    skipped_blocked = diag.get("skipped_blocked_targets") or []
+    skipped_blocked_desc = _group_targets(skipped_blocked)
 
     blocks = diag["historical_blocks"]
     if blocks:
         block_lines = [
-            f"{b['platform'].title()} {b['city']} {b['pincode']} @ {b['scrape_ts']} ({b['error_message']})"
+            f"{b['platform'].title()} {b['city']} {b['pincode']} @ {b['scrape_ts']} "
+            f"[category={b.get('category', 'unknown')}, scope={b.get('scope', 'unknown')}] "
+            f"({b['error_message']} — {b.get('explanation', '')})"
             for b in blocks
         ]
         hist_line = "; ".join(block_lines)
@@ -376,9 +388,11 @@ def format_collection_preflight(diag: dict[str, Any]) -> str:
             f"Playwright / Chromium: {pw_line}",
             f"Written authorisation: {auth_line}",
             f"Completed logged targets: {diag['completed_count']}",
+            f"Skipped historical blocked targets ({len(skipped_blocked)}): {skipped_blocked_desc}",
             f"Pending targets ({len(pending)}): {pending_desc}",
             f"Historical block records: {hist_line}",
             f"Historical block gate: {block_gate_line}",
+            "Failure isolation policy: location_selection_failure, parsing_error, and browser_error log status='failed' per PIN and never block unrelated locations",
             f"Ready for live collection: {'YES' if diag['ready_for_live_collection'] else 'NO'}",
             f"Preventing launch / collection: {reasons}",
             "",
@@ -463,6 +477,10 @@ def run_collection(
             for loc in locations
             for kw in keywords
             if (platform, str(loc["pincode"]), str(kw["term"])) not in completed
+            and (
+                (platform, str(loc["pincode"]), str(kw["term"])) not in blocked_key_set
+                or (force and str(pincode_filter or "") == str(loc["pincode"]))
+            )
         ]
         if not pending:
             logger.info("All configured combinations already collected for platform=%s.", platform)
@@ -553,14 +571,24 @@ def run_collection(
 
                         if res.status == "blocked":
                             logger.error(
-                                "Stopping %s collection due to block on %s (%s): %s",
+                                "Stopping %s collection [%s] due to rate-limit/access restriction on %s (%s): %s",
                                 platform,
+                                res.error_category or "blocked",
                                 pincode,
                                 loc.get("city"),
                                 res.error_message,
                             )
                             platform_blocked = True
                             break
+                        if res.status == "failed":
+                            logger.warning(
+                                "Non-blocking per-PIN failure [%s] on %s %s (%s): %s — remaining locations unaffected",
+                                res.error_category or "failed",
+                                platform,
+                                pincode,
+                                loc.get("city"),
+                                res.error_message,
+                            )
 
                         jittered_delay(delay_min, delay_max)
                     if platform_blocked:

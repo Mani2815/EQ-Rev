@@ -15,6 +15,8 @@ from collectors.base import (
     BaseCollector,
     CaptureResult,
     CollectionBlockedError,
+    LocationSelectionError,
+    SchemaParsingError,
     check_page_for_block,
     keyword_to_slug,
     utc_timestamp_compact,
@@ -70,20 +72,20 @@ def _verify_delivery_address(address: str, city: str, area: str, pincode: str) -
 
     text, expected_city, expected_area = map(normalise, (address, city, area))
     if not text or not expected_city or not expected_area:
-        raise ValueError("Delivery location verification failed: missing visible address, city or area")
+        raise LocationSelectionError("Delivery location verification failed: missing visible address, city or area")
     if any(term in text for term in ("not serviceable", "unserviceable", "no store nearby", "not delivering", "delivery unavailable")):
-        raise ValueError("Delivery location verification failed: address is not serviceable")
+        raise LocationSelectionError("Delivery location verification failed: address is not serviceable")
     city_matches = f" {expected_city} " in f" {text} " or (expected_city == "bengaluru" and " bangalore " in f" {text} ")
     if not city_matches or f" {expected_area} " not in f" {text} ":
-        raise ValueError("Delivery location verification failed: visible address does not match the requested city and area")
+        raise LocationSelectionError("Delivery location verification failed: visible address does not match the requested city and area")
     other_cities = {"bengaluru", "bangalore", "chennai", "delhi", "hyderabad", "mumbai"} - {expected_city}
     if expected_city in {"bengaluru", "bangalore"}:
         other_cities -= {"bengaluru", "bangalore"}
     if any(f" {other} " in f" {text} " for other in other_cities):
-        raise ValueError("Delivery location verification failed: visible address contains a conflicting city")
+        raise LocationSelectionError("Delivery location verification failed: visible address contains a conflicting city")
     displayed_pins = re.findall(r"(?<!\d)\d{6}(?!\d)", address)
     if displayed_pins and any(pin != str(pincode) for pin in displayed_pins):
-        raise ValueError("Delivery location verification failed: displayed PIN differs from the requested PIN")
+        raise LocationSelectionError("Delivery location verification failed: displayed PIN differs from the requested PIN")
 
 
 def resolve_delivery_location(
@@ -165,8 +167,17 @@ class BlinkitCollector(BaseCollector):
         loc_input.fill(pin_query)
         _poll_count(lambda: page.locator("[class*='LocationSearchList__LocationDetailContainer']").first, min(self.timeout_ms, 3000))
 
+        def _raise_if_blocked() -> None:
+            if blocked_state.get("reason"):
+                raise CollectionBlockedError(
+                    str(blocked_state["reason"]),
+                    category=str(blocked_state.get("category") or "search_api_rate_limit"),
+                    scope=str(blocked_state.get("scope") or "platform"),
+                    endpoint_url=str(blocked_state.get("endpoint") or ""),
+                )
+
         if blocked_state["reason"]:
-            raise CollectionBlockedError(blocked_state["reason"])
+            _raise_if_blocked()
 
         sugg = page.locator("[class*='LocationSearchList__LocationDetailContainer']").first
         if sugg.count() == 0:
@@ -175,7 +186,7 @@ class BlinkitCollector(BaseCollector):
             sugg = page.locator("[class*='LocationSearchList__LocationDetailContainer']").first
 
         if sugg.count() == 0:
-            raise RuntimeError(f"No Blinkit location suggestions appeared for {pin_query!r} or {area_query!r}")
+            raise LocationSelectionError(f"No Blinkit location suggestions appeared for {pin_query!r} or {area_query!r}")
 
         loc_bar = page.locator("[class*='LocationBar__Container']").first
         before_bar = loc_bar.inner_text(timeout=2000) if loc_bar.count() > 0 else ""
@@ -185,7 +196,7 @@ class BlinkitCollector(BaseCollector):
         bar_text = before_bar
         while elapsed < min(self.timeout_ms, 4000):
             if blocked_state["reason"]:
-                raise CollectionBlockedError(blocked_state["reason"])
+                _raise_if_blocked()
             bar_text = loc_bar.inner_text(timeout=5000) if loc_bar.count() > 0 else ""
             norm_bar = " ".join(bar_text.casefold().split())
             if bar_text != before_bar or str(pincode) in norm_bar or city.casefold() in norm_bar:
@@ -193,7 +204,7 @@ class BlinkitCollector(BaseCollector):
             page.wait_for_timeout(200)
             elapsed += 200
         if blocked_state["reason"]:
-            raise CollectionBlockedError(blocked_state["reason"])
+            _raise_if_blocked()
 
         # Validate city/area/PIN match before writing any verification evidence file.
         _verify_delivery_address(bar_text, city, area, pincode)
@@ -238,8 +249,18 @@ class BlinkitCollector(BaseCollector):
 
         saved_files: list[Path] = []
         parsed_bodies: list[dict[str, Any]] = []
-        blocked_state: dict[str, str | None] = {"reason": None}
+        blocked_state: dict[str, Any] = {"reason": None, "category": "", "scope": "", "endpoint": ""}
         capture_active = {"enabled": False}
+
+        def _raise_blocked() -> None:
+            raise CollectionBlockedError(
+                str(blocked_state["reason"]),
+                saved_files=saved_files,
+                items_captured=_count_blinkit_products(parsed_bodies),
+                category=str(blocked_state.get("category") or "search_api_rate_limit"),
+                scope=str(blocked_state.get("scope") or "platform"),
+                endpoint_url=str(blocked_state.get("endpoint") or ""),
+            )
 
         context = self._new_context(browser)
         page = context.new_page()
@@ -274,12 +295,17 @@ class BlinkitCollector(BaseCollector):
         try:
             resp = page.goto(self.base_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
             if resp and resp.status in self.abort_statuses:
-                raise CollectionBlockedError(f"HTTP {resp.status} loading {self.base_url}")
+                raise CollectionBlockedError(
+                    f"HTTP {resp.status} loading {self.base_url}",
+                    category="search_api_rate_limit",
+                    scope="platform",
+                    endpoint_url=self.base_url,
+                )
 
             page.wait_for_timeout(1500)
             check_page_for_block(page, self.platform)
             if blocked_state["reason"]:
-                raise CollectionBlockedError(blocked_state["reason"])
+                _raise_blocked()
 
             resolution = self._set_location(
                 page=page,
@@ -312,11 +338,7 @@ class BlinkitCollector(BaseCollector):
             _wait_for_new_payload(prev_len, min(self.timeout_ms, 8000))
 
             if blocked_state["reason"]:
-                raise CollectionBlockedError(
-                    blocked_state["reason"],
-                    saved_files=saved_files,
-                    items_captured=_count_blinkit_products(parsed_bodies),
-                )
+                _raise_blocked()
             check_page_for_block(page, self.platform)
 
             # Scroll to load additional pages until target_results or no new next_url
@@ -338,29 +360,21 @@ class BlinkitCollector(BaseCollector):
                 page.mouse.wheel(0, 2600)
                 _wait_for_new_payload(prev_count, min(self.timeout_ms, 6000))
                 if blocked_state["reason"]:
-                    raise CollectionBlockedError(
-                        blocked_state["reason"],
-                        saved_files=saved_files,
-                        items_captured=_count_blinkit_products(parsed_bodies),
-                    )
+                    _raise_blocked()
                 check_page_for_block(page, self.platform)
                 if len(parsed_bodies) == prev_count:
                     # Try one more scroll nudge if lazy loader didn't trigger yet
                     page.mouse.wheel(0, 2600)
                     _wait_for_new_payload(prev_count, min(self.timeout_ms, 4000))
                     if blocked_state["reason"]:
-                        raise CollectionBlockedError(
-                            blocked_state["reason"],
-                            saved_files=saved_files,
-                            items_captured=_count_blinkit_products(parsed_bodies),
-                        )
+                        _raise_blocked()
                     if len(parsed_bodies) == prev_count:
                         break
 
             items_captured = _count_blinkit_products(parsed_bodies)
             if not saved_files or items_captured == 0:
-                raise RuntimeError(
-                    f"No Blinkit product listings captured for {city} {pincode} {keyword!r}"
+                raise SchemaParsingError(
+                    f"No Blinkit product listings captured/parsed for {city} {pincode} {keyword!r}"
                 )
 
             pagination_complete = not _has_blinkit_next_page(parsed_bodies)

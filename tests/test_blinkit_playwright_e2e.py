@@ -423,3 +423,109 @@ def test_playwright_blinkit_ignores_hidden_search_trigger_and_detects_api_block_
     assert res.status == "blocked"
     assert res.raw_json_files_count == 0
     assert "API challenge/rejection" in res.error_message
+
+
+def test_playwright_distinguishes_unrelated_endpoint_errors_and_parsing_errors(tmp_path: Path) -> None:
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+
+    class _EndpointModeHandler(BaseHTTPRequestHandler):
+        def __init__(self, mode: str, *args, **kwargs):
+            self.mode = mode
+            super().__init__(*args, **kwargs)
+
+        def log_message(self, format, *args):
+            return
+
+        def do_GET(self):
+            if self.path.startswith("/v5/carts"):
+                status = 429 if self.mode == "unrelated_429" else (500 if self.mode == "unrelated_500" else 200)
+                body = json.dumps({"error": "carts_error"}).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            if self.path.startswith("/v1/layout/search"):
+                if self.mode == "empty_parsing":
+                    payload = {"is_success": True, "response": {"snippets": []}}
+                else:
+                    payload = {
+                        "is_success": True,
+                        "response": {
+                            "snippets": _make_snippets(1, 22),
+                            "pagination": {"next_url": None},
+                        },
+                    }
+                body = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            html = """<!doctype html>
+<html>
+<body>
+  <div class="LocationBar__Container" id="loc-bar">Select Location</div>
+  <input name="select-locality" id="loc-input" />
+  <div id="suggestions"></div>
+  <input placeholder="Search for atta dal and more" id="search-input" style="height: 32px; width: 240px;" />
+  <script>
+    fetch('/v5/carts').catch(() => {});
+    const locInput = document.getElementById('loc-input');
+    const sugBox = document.getElementById('suggestions');
+    const locBar = document.getElementById('loc-bar');
+    const searchInput = document.getElementById('search-input');
+    locInput.addEventListener('input', () => {
+      sugBox.innerHTML = '<div class="LocationSearchList__LocationDetailContainer" id="sug1">Suggested</div>';
+      document.getElementById('sug1').addEventListener('click', () => {
+        locBar.innerText = 'Delivery in 10 minutes | T Nagar, Chennai 600017';
+      });
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        fetch('/v1/layout/search?q=' + encodeURIComponent(searchInput.value));
+      }
+    });
+  </script>
+</body>
+</html>"""
+            body = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    for mode, exp_status, exp_cat in [
+        ("unrelated_500", "success", ""),
+        ("unrelated_429", "blocked", "unrelated_endpoint_rate_limit"),
+        ("empty_parsing", "failed", "parsing_error"),
+    ]:
+        sub = tmp_path / mode
+        _prep_project_dir(sub)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_EndpointModeHandler, mode))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base_url = f"http://127.0.0.1:{server.server_port}"
+        try:
+            collector = BlinkitCollector(settings=_collector_settings(base_url), project_root=sub)
+            with playwright_sync.sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                try:
+                    res = collector.collect(
+                        browser=browser,
+                        location={"city": "Chennai", "pincode": "600017", "area": "T Nagar"},
+                        keyword_cfg={"term": "liquid detergent", "slug": "liquid_detergent"},
+                    )
+                finally:
+                    browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        assert res.status == exp_status
+        assert res.error_category == exp_cat

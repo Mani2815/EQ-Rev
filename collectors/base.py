@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -53,10 +54,28 @@ class CollectionBlockedError(RuntimeError):
         message: str,
         saved_files: list[Path] | None = None,
         items_captured: int = 0,
+        category: str = "search_api_rate_limit",
+        scope: str = "platform",
+        endpoint_url: str = "",
     ) -> None:
         super().__init__(message)
         self.saved_files = list(saved_files or [])
         self.items_captured = int(items_captured)
+        self.category = category
+        self.scope = scope
+        self.endpoint_url = endpoint_url
+
+
+class LocationSelectionError(ValueError):
+    """Raised when delivery-location selection or address verification fails (per-PIN only)."""
+
+
+class SchemaParsingError(RuntimeError):
+    """Raised when intercepted payloads fail schema/product-card extraction (per-PIN only)."""
+
+
+class BrowserSessionError(RuntimeError):
+    """Raised on Playwright/navigation/browser failures unrelated to rate limits (per-PIN only)."""
 
 
 @dataclass
@@ -81,6 +100,7 @@ class CaptureResult:
     location_evidence: str = ""
     pagination_complete: bool = False
     pagination_evidence: str = ""
+    error_category: str = ""
 
 
 def jittered_delay(min_seconds: float, max_seconds: float) -> float:
@@ -125,7 +145,10 @@ def check_page_for_block(page: Page, platform: str) -> None:
         if marker in body_text:
             # Guard against benign marketing copy containing words like 'verify' unless exact challenge phrases.
             raise CollectionBlockedError(
-                f"Detected anti-bot/CAPTCHA marker {marker!r} on {platform} ({page.url})"
+                f"Detected anti-bot/CAPTCHA marker {marker!r} on {platform} ({page.url})",
+                category="captcha_challenge",
+                scope="platform",
+                endpoint_url=page.url,
             )
 
 
@@ -178,8 +201,63 @@ def load_blocked_platforms(log_csv_path: Path) -> set[str]:
     return {row["platform"] for row in load_blocked_records(log_csv_path)}
 
 
+SEARCH_ENDPOINT_HINTS = ("/v1/layout/search", "/search-federator-service/api/v1/search")
+
+
+def classify_blocked_record(record: dict[str, str], search_url_pattern: str = "") -> dict[str, str]:
+    """Classify a logged 'blocked' entry by failure category, endpoint, and scope."""
+    err = str(record.get("error_message", "") or "").strip()
+    lower = err.casefold()
+    url_match = re.search(r"https?://\S+", err)
+    endpoint_url = url_match.group(0).rstrip(".,;)") if url_match else ""
+    endpoint_path = urlparse(endpoint_url).path if endpoint_url else ""
+
+    if any(tok in lower for tok in ("captcha", "anti-bot", "verify you are human", "access denied", "api challenge")):
+        return {
+            "category": "captcha_challenge",
+            "scope": "platform",
+            "endpoint": endpoint_url,
+            "explanation": "CAPTCHA or bot-protection challenge triggered during collection",
+        }
+
+    hints = tuple(h for h in (*SEARCH_ENDPOINT_HINTS, search_url_pattern) if h)
+    if "search api" in lower or any(h in endpoint_url for h in hints):
+        return {
+            "category": "search_api_rate_limit",
+            "scope": "platform",
+            "endpoint": endpoint_url,
+            "explanation": f"Search API endpoint ({endpoint_path or 'search'}) returned rate-limit/access block",
+        }
+
+    if "document" in lower:
+        return {
+            "category": "search_api_rate_limit",
+            "scope": "platform",
+            "endpoint": endpoint_url,
+            "explanation": f"Top-level document navigation ({endpoint_path or endpoint_url}) returned HTTP 403/429",
+        }
+
+    if endpoint_path:
+        return {
+            "category": "unrelated_endpoint_rate_limit",
+            "scope": "endpoint_session",
+            "endpoint": endpoint_url,
+            "explanation": (
+                f"Non-search endpoint ({endpoint_path}) returned HTTP 403/429 during {record.get('city', '')} "
+                f"{record.get('pincode', '')}; not a search API rate limit"
+            ),
+        }
+
+    return {
+        "category": "search_api_rate_limit",
+        "scope": "platform",
+        "endpoint": endpoint_url,
+        "explanation": err or "Unspecified platform access block",
+    }
+
+
 def load_blocked_records(log_csv_path: Path) -> list[dict[str, str]]:
-    """Return historical 'blocked' records from collection_log.csv with normalised fields."""
+    """Return historical 'blocked' records from collection_log.csv enriched with endpoint classification."""
     if not log_csv_path.exists() or log_csv_path.stat().st_size == 0:
         return []
     records: list[dict[str, str]] = []
@@ -187,17 +265,17 @@ def load_blocked_records(log_csv_path: Path) -> list[dict[str, str]]:
         reader = csv.DictReader(fh)
         for row in reader:
             if str(row.get("status", "")).strip().lower() == "blocked":
-                records.append(
-                    {
-                        "platform": str(row.get("platform", "")).strip().lower(),
-                        "city": str(row.get("city", "")).strip(),
-                        "pincode": str(row.get("pincode", "")).strip(),
-                        "area": str(row.get("area", "")).strip(),
-                        "keyword": str(row.get("keyword", "")).strip(),
-                        "scrape_ts": str(row.get("scrape_ts", "")).strip(),
-                        "error_message": str(row.get("error_message", "")).strip(),
-                    }
-                )
+                rec = {
+                    "platform": str(row.get("platform", "")).strip().lower(),
+                    "city": str(row.get("city", "")).strip(),
+                    "pincode": str(row.get("pincode", "")).strip(),
+                    "area": str(row.get("area", "")).strip(),
+                    "keyword": str(row.get("keyword", "")).strip(),
+                    "scrape_ts": str(row.get("scrape_ts", "")).strip(),
+                    "error_message": str(row.get("error_message", "")).strip(),
+                }
+                rec.update(classify_blocked_record(rec))
+                records.append(rec)
     return records
 
 
@@ -273,18 +351,37 @@ class BaseCollector:
         seen_digests: set[str] = set()
 
         def on_response(resp: Response) -> None:
-            if resp.status in self.abort_statuses and (
-                self.platform in resp.url or "zepto" in resp.url or (target_host and target_host in resp.url)
-            ):
-                blocked_state["reason"] = f"HTTP {resp.status} received from {resp.url}"
-                return
-
-            if not is_target_response(resp):
-                return
+            is_search_api = bool(self.search_url_pattern and self.search_url_pattern in resp.url)
+            is_target = is_target_response(resp)
+            host_matches = bool(
+                (target_host and target_host in resp.url)
+                or (self.platform in resp.url)
+            )
+            req_type = str(getattr(getattr(resp, "request", None), "resource_type", "") or "").lower()
 
             if resp.status in self.abort_statuses:
-                blocked_state["reason"] = f"HTTP {resp.status} on search API {resp.url}"
+                if is_target or is_search_api:
+                    blocked_state["reason"] = f"HTTP {resp.status} on search API {resp.url}"
+                    blocked_state["category"] = "search_api_rate_limit"
+                    blocked_state["scope"] = "platform"
+                    blocked_state["endpoint"] = resp.url
+                    return
+                if host_matches and req_type == "document":
+                    blocked_state["reason"] = f"HTTP {resp.status} on document {resp.url}"
+                    blocked_state["category"] = "search_api_rate_limit"
+                    blocked_state["scope"] = "platform"
+                    blocked_state["endpoint"] = resp.url
+                    return
+                if host_matches:
+                    blocked_state["reason"] = f"HTTP {resp.status} received from non-search endpoint {resp.url}"
+                    blocked_state["category"] = "unrelated_endpoint_rate_limit"
+                    blocked_state["scope"] = "endpoint_session"
+                    blocked_state["endpoint"] = resp.url
+                    return
+
+            if not is_target:
                 return
+
             if resp.status != 200:
                 self.logger.warning("Non-200 search response status=%s url=%s", resp.status, resp.url)
                 return
@@ -304,6 +401,9 @@ class BaseCollector:
                     err_text = json.dumps(payload).lower()
                     if any(marker in err_text for marker in BLOCK_TEXT_MARKERS) or "429" in err_text or "403" in err_text:
                         blocked_state["reason"] = f"API challenge/rejection payload received from {resp.url}"
+                        blocked_state["category"] = "captcha_challenge"
+                        blocked_state["scope"] = "platform"
+                        blocked_state["endpoint"] = resp.url
                     else:
                         self.logger.warning("Skipping unsuccessful %s JSON payload (is_success=false) from %s", self.platform, resp.url)
                     return
@@ -351,6 +451,7 @@ class BaseCollector:
         rel_out_dir = str(out_dir.relative_to(self.project_root))
 
         last_error = ""
+        last_category = ""
         for attempt in range(1, self.max_retries + 2):
             scrape_ts = utc_timestamp_iso()
             try:
@@ -367,7 +468,12 @@ class BaseCollector:
                 result = self._run_once(browser=browser, location=location, keyword_cfg=keyword_cfg)
                 return result
             except CollectionBlockedError as exc:
-                self.logger.error("BLOCKED (aborting immediately, no retry/evasion): %s", exc)
+                self.logger.error(
+                    "BLOCKED [%s, scope=%s] (aborting immediately, no retry/evasion): %s",
+                    exc.category,
+                    exc.scope,
+                    exc,
+                )
                 return CaptureResult(
                     platform=self.platform,
                     city=city,
@@ -381,20 +487,33 @@ class BaseCollector:
                     error_message=str(exc),
                     raw_json_dir=rel_out_dir,
                     saved_files=exc.saved_files,
+                    error_category=exc.category,
                 )
+            except LocationSelectionError as exc:
+                last_error = f"[location_selection_failure] {exc}"
+                last_category = "location_selection_failure"
+                self.logger.error("Location selection/verification failed cleanly (per-PIN only, no retry): %s", exc)
+                break
+            except SchemaParsingError as exc:
+                last_error = f"[parsing_error] {exc}"
+                last_category = "parsing_error"
+                self.logger.error("Search payload parsing failed (per-PIN only, no retry): %s", exc)
+                break
             except ValueError as exc:
-                last_error = str(exc)
-                self.logger.error("Location or schema validation failed cleanly without retry: %s", last_error)
+                last_error = f"[location_selection_failure] {exc}"
+                last_category = "location_selection_failure"
+                self.logger.error("Validation failed cleanly without retry (per-PIN only): %s", exc)
                 break
             except Exception as exc:
-                last_error = str(exc)
+                last_error = f"[browser_error] {exc}"
+                last_category = "browser_error"
                 self.logger.warning(
-                    "Attempt %d failed for %s | %s | %s: %s",
+                    "Attempt %d browser/session error for %s | %s | %s (does not block other locations): %s",
                     attempt,
                     self.platform,
                     pincode,
                     keyword,
-                    last_error,
+                    exc,
                 )
                 if attempt <= self.max_retries:
                     wait_s = self.retry_backoff * attempt
@@ -414,4 +533,5 @@ class BaseCollector:
             error_message=last_error,
             raw_json_dir=rel_out_dir,
             saved_files=[],
+            error_category=last_category,
         )

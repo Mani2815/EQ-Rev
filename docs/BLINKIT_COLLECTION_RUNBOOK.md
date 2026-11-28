@@ -28,7 +28,15 @@ collection:
   written_authorisation_file: "docs/<optional-local-approval-file>"
 ```
 
-## 3. Resuming Safely After a Historical HTTP 429 Block
+## 3. Failure & Block Classification Logic
+
+`collectors/base.py`, `collectors/blinkit.py`, and `collectors/run_collect.py` classify errors by endpoint and scope:
+
+- **`search_api_rate_limit` / `captcha_challenge` (platform-wide stop):** HTTP `403`/`429` on `/v1/layout/search`, top-level document navigation `403`/`429`, or CAPTCHA/bot-challenge walls abort immediately with `status="blocked"`, zero retries, and halt the platform run cleanly.
+- **`unrelated_endpoint_rate_limit` (endpoint/session-scoped HTTP 429):** Background non-search endpoints (such as Bengaluru `560038` `https://blinkit.com/v5/carts` logged on `2026-11-26T15:16:55Z`) still respect HTTP `429` cleanly at runtime (`status="blocked"`, zero bypass), while `classify_blocked_record()` records that it occurred on `/v5/carts` rather than the search API `/v1/layout/search`. Historical rows stay preserved untouched in `collection_log.csv`.
+- **`location_selection_failure`, `parsing_error`, and `browser_error` (per-PIN only):** Delivery verification mismatches, missing location suggestions, empty/malformed product cards, and Playwright timeouts log `status="failed"` with explicit `error_category` and **never** permanently block unrelated locations.
+
+## 4. Resuming Safely After a Historical HTTP 429 Block
 
 Historical `blocked` records in `data/processed/collection_log.csv` are **preserved permanently** and `--force` intentionally never clears a Blinkit block.
 
