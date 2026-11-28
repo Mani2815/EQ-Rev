@@ -35,13 +35,21 @@ class LocationResolution:
 
 
 def _count_blinkit_products(payloads: list[dict[str, Any]]) -> int:
-    total = 0
+    seen_ids: set[str] = set()
+    anon_count = 0
     for body in payloads:
         snippets = (body.get("response") or {}).get("snippets") or []
-        total += sum(
-            1 for s in snippets if isinstance(s, dict) and s.get("widget_type") == "product_card_snippet_type_2"
-        )
-    return total
+        for s in snippets:
+            if not isinstance(s, dict) or s.get("widget_type") != "product_card_snippet_type_2":
+                continue
+            data = s.get("data") or {}
+            cart_item = ((data.get("atc_action") or {}).get("add_to_cart") or {}).get("cart_item") or {}
+            pid = (data.get("identity") or {}).get("id") or data.get("product_id") or cart_item.get("product_id")
+            if pid is not None and str(pid).strip():
+                seen_ids.add(str(pid).strip())
+            else:
+                anon_count += 1
+    return len(seen_ids) + anon_count
 
 
 def _has_blinkit_next_page(payloads: list[dict[str, Any]]) -> bool:
@@ -163,13 +171,17 @@ class BlinkitCollector(BaseCollector):
         if blocked_state["reason"]:
             raise CollectionBlockedError(blocked_state["reason"])
 
+        # Validate city/area/PIN match before writing any verification evidence file.
+        _verify_delivery_address(bar_text, city, area, pincode)
         root = getattr(self, "project_root", None)
         saved_evidence = ""
         if evidence_rel_path and root is not None and bar_text.strip():
-            target = Path(root) / evidence_rel_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(" | ".join(bar_text.splitlines()), encoding="utf-8")
-            saved_evidence = evidence_rel_path
+            displayed_pins = re.findall(r"(?<!\d)\d{6}(?!\d)", bar_text)
+            if str(pincode) in displayed_pins:
+                target = Path(root) / evidence_rel_path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(" | ".join(bar_text.splitlines()), encoding="utf-8")
+                saved_evidence = evidence_rel_path
 
         resolution = resolve_delivery_location(
             bar_text,
@@ -203,6 +215,7 @@ class BlinkitCollector(BaseCollector):
         saved_files: list[Path] = []
         parsed_bodies: list[dict[str, Any]] = []
         blocked_state: dict[str, str | None] = {"reason": None}
+        capture_active = {"enabled": False}
 
         context = self._new_context(browser)
         page = context.new_page()
@@ -213,7 +226,16 @@ class BlinkitCollector(BaseCollector):
         evidence_rel_path = f"data/verification/locations/blinkit_{pincode}_{run_ts_compact}.txt"
 
         def is_search_resp(resp: Response) -> bool:
-            return self.search_url_pattern in resp.url
+            return capture_active["enabled"] and (self.search_url_pattern in resp.url)
+
+        def _wait_for_new_payload(prev_len: int, max_wait_ms: int) -> None:
+            elapsed = 0
+            step_ms = 250
+            while elapsed < max_wait_ms:
+                if blocked_state["reason"] or len(parsed_bodies) > prev_len:
+                    return
+                page.wait_for_timeout(step_ms)
+                elapsed += step_ms
 
         self._attach_response_listener(
             page=page,
@@ -230,7 +252,7 @@ class BlinkitCollector(BaseCollector):
             if resp and resp.status in self.abort_statuses:
                 raise CollectionBlockedError(f"HTTP {resp.status} loading {self.base_url}")
 
-            page.wait_for_timeout(4000)
+            page.wait_for_timeout(1500)
             check_page_for_block(page, self.platform)
             if blocked_state["reason"]:
                 raise CollectionBlockedError(blocked_state["reason"])
@@ -247,13 +269,21 @@ class BlinkitCollector(BaseCollector):
             search_trigger = page.locator("a[href*='/s'], [class*='SearchBar__Container']").first
             if search_trigger.count() > 0:
                 search_trigger.click(force=True, timeout=self.timeout_ms)
-                page.wait_for_timeout(1500)
+                page.wait_for_timeout(500)
 
-            search_input = page.locator("input[placeholder*='Search' i]:visible, input:visible").first
+            search_input = page.locator(
+                "input[placeholder*='Search' i]:visible, "
+                "input[type='search']:visible, "
+                "input[aria-label*='Search' i]:visible"
+            ).first
+            if search_input.count() == 0:
+                search_input = page.locator("input:not([name='select-locality']):visible").first
             search_input.wait_for(state="visible", timeout=self.timeout_ms)
             search_input.fill(keyword)
+            capture_active["enabled"] = True
+            prev_len = len(parsed_bodies)
             search_input.press("Enter")
-            page.wait_for_timeout(4500)
+            _wait_for_new_payload(prev_len, min(self.timeout_ms, 8000))
 
             if blocked_state["reason"]:
                 raise CollectionBlockedError(
@@ -263,18 +293,24 @@ class BlinkitCollector(BaseCollector):
                 )
             check_page_for_block(page, self.platform)
 
-            # Scroll to load additional pages until target_results or no next_url
+            # Scroll to load additional pages until target_results or no new next_url
             scrolls = 0
+            seen_next_urls: set[str] = set()
             while (
                 _count_blinkit_products(parsed_bodies) < self.target_results
                 and _has_blinkit_next_page(parsed_bodies)
                 and scrolls < self.max_scrolls
             ):
+                next_url = str(((parsed_bodies[-1].get("response") or {}).get("pagination") or {}).get("next_url") or "")
+                if next_url in seen_next_urls:
+                    break
+                seen_next_urls.add(next_url)
+
                 scrolls += 1
                 prev_count = len(parsed_bodies)
                 self._sleep_compliant(f"before Blinkit scroll {scrolls}")
                 page.mouse.wheel(0, 2600)
-                page.wait_for_timeout(3000)
+                _wait_for_new_payload(prev_count, min(self.timeout_ms, 6000))
                 if blocked_state["reason"]:
                     raise CollectionBlockedError(
                         blocked_state["reason"],
@@ -285,7 +321,15 @@ class BlinkitCollector(BaseCollector):
                 if len(parsed_bodies) == prev_count:
                     # Try one more scroll nudge if lazy loader didn't trigger yet
                     page.mouse.wheel(0, 2600)
-                    page.wait_for_timeout(2500)
+                    _wait_for_new_payload(prev_count, min(self.timeout_ms, 4000))
+                    if blocked_state["reason"]:
+                        raise CollectionBlockedError(
+                            blocked_state["reason"],
+                            saved_files=saved_files,
+                            items_captured=_count_blinkit_products(parsed_bodies),
+                        )
+                    if len(parsed_bodies) == prev_count:
+                        break
 
             items_captured = _count_blinkit_products(parsed_bodies)
             if not saved_files or items_captured == 0:
@@ -303,6 +347,18 @@ class BlinkitCollector(BaseCollector):
             else:
                 status = "success"
                 err = ""
+
+            pagination_evidence = ""
+            if status == "success" and pagination_complete:
+                pag_rel = f"data/verification/pagination/blinkit_{pincode}_{run_ts_compact}.txt"
+                pag_target = self.project_root / pag_rel
+                pag_target.parent.mkdir(parents=True, exist_ok=True)
+                captured_rels = [str(p.relative_to(self.project_root)) for p in saved_files]
+                pag_target.write_text(
+                    f"platform=blinkit\npincode={pincode}\nitems={items_captured}\nnext_url=None\nfiles={','.join(captured_rels)}\n",
+                    encoding="utf-8",
+                )
+                pagination_evidence = pag_rel
 
             return CaptureResult(
                 platform=self.platform,
@@ -322,6 +378,11 @@ class BlinkitCollector(BaseCollector):
                 location_verification_status=resolution.location_verification_status,
                 location_evidence=resolution.location_evidence,
                 pagination_complete=pagination_complete,
+                pagination_evidence=pagination_evidence,
             )
         finally:
+            try:
+                page.close()
+            except Exception:
+                pass
             context.close()

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from etl.parse_raw import RAW_LISTINGS_COLUMNS, _extract_blinkit_rows
-from etl.verification import SESSION
+from etl.verification import SESSION, record_session_sidecars
 from utils.config import get_project_root, load_keywords
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -179,29 +179,6 @@ def append_captures(captures: list[Capture], project_root: Path) -> int:
     return len(new_rows)
 
 
-def _append_sidecar(path: Path, fieldnames: list[str], key_cols: list[str], new_records: list[dict[str, str]]) -> None:
-    if not new_records:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    existing_rows: list[dict[str, str]] = []
-    seen: set[tuple[str, ...]] = set()
-    if path.exists() and path.stat().st_size > 0:
-        with path.open("r", newline="", encoding="utf-8") as fh:
-            reader = csv.DictReader(fh)
-            for row in reader:
-                existing_rows.append(row)
-                seen.add(tuple(str(row.get(k, "")).strip() for k in key_cols))
-    to_add = [r for r in new_records if tuple(str(r.get(k, "")).strip() for k in key_cols) not in seen]
-    if not to_add and path.exists():
-        return
-    write_header = not path.exists() or path.stat().st_size == 0
-    with path.open("a", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
-        if write_header:
-            writer.writeheader()
-        writer.writerows(to_add)
-
-
 def _write_optional_sidecars(captures: list[Capture], project_root: Path) -> None:
     loc_rows: list[dict[str, str]] = []
     comp_rows: list[dict[str, str]] = []
@@ -229,18 +206,7 @@ def _write_optional_sidecars(captures: list[Capture], project_root: Path) -> Non
                     "pagination_evidence": capture.pagination_evidence,
                 }
             )
-    _append_sidecar(
-        project_root / "data/verification/location_verifications.csv",
-        SESSION + ["location_verified", "confirmed_city", "confirmed_pincode", "location_evidence", "resolved_location"],
-        SESSION,
-        loc_rows,
-    )
-    _append_sidecar(
-        project_root / "data/verification/session_completeness.csv",
-        SESSION + ["completeness_verified", "pagination_evidence"],
-        SESSION,
-        comp_rows,
-    )
+    record_session_sidecars(project_root, loc_rows, comp_rows)
 
 
 def main() -> None:

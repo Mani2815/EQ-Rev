@@ -6,13 +6,38 @@ import argparse
 import csv
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
-from utils.config import resolve_path
+from utils.config import load_locations, load_yaml, resolve_path
 from utils.logging_config import get_logger, setup_logging_from_settings
 
 
 VALID_STAGES = ("collect", "parse", "process", "analyse", "report", "all")
+_PLACEHOLDER_AUTH_TOKENS = frozenset(
+    {
+        "placeholder",
+        "tbd",
+        "todo",
+        "none",
+        "null",
+        "n/a",
+        "na",
+        "test",
+        "fake",
+        "dummy",
+        "sample",
+        "example",
+        "true",
+        "false",
+        "yes",
+        "no",
+        "1",
+        "0",
+        "xxx",
+        "pending",
+        "unknown",
+    }
+)
 
 
 def _has_non_empty_raw_csv(raw_csv_path: Path) -> int:
@@ -80,37 +105,242 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Re-collect completed combinations; does not clear a Blinkit block.",
     )
+    parser.add_argument(
+        "--collect-if-authorized",
+        action="store_true",
+        help=(
+            "Explicit opt-in for '--stage all': run live Playwright collection only when "
+            "verifiable written platform authorisation is configured; otherwise report "
+            "the restriction and run the offline pipeline."
+        ),
+    )
     return parser
 
 
-def has_platform_authorisation(settings: dict) -> bool:
-    """Return True only when explicit written platform authorisation is configured."""
-    coll_cfg = settings.get("collection", {})
-    return (
-        coll_cfg.get("written_authorisation_confirmed") is True
-        and bool(str(coll_cfg.get("written_authorisation_ref", "")).strip())
+def _effective_collection_config(settings: dict[str, Any], project_root: Path | None = None) -> dict[str, Any]:
+    """Merge optional local untracked config/authorisation.local.yaml onto settings['collection']."""
+    coll_cfg = dict(settings.get("collection", {}) or {})
+    if project_root is not None:
+        local_auth = project_root / "config" / "authorisation.local.yaml"
+        if local_auth.is_file():
+            loaded = load_yaml(local_auth)
+            local_coll = loaded.get("collection", loaded) if isinstance(loaded, dict) else {}
+            if isinstance(local_coll, dict):
+                coll_cfg.update(local_coll)
+    return coll_cfg
+
+
+def evaluate_platform_authorisation(
+    settings: dict[str, Any],
+    project_root: Path | None = None,
+) -> tuple[bool, str]:
+    """Verify explicit written platform authorisation without accepting flag-only or placeholder credentials."""
+    coll_cfg = _effective_collection_config(settings, project_root=project_root)
+    if coll_cfg.get("written_authorisation_confirmed") is not True:
+        return (
+            False,
+            "written_authorisation_confirmed is not set to true in config/settings.yaml or config/authorisation.local.yaml",
+        )
+
+    ref = str(coll_cfg.get("written_authorisation_ref") or "").strip()
+    if len(ref) < 4 or ref.casefold() in _PLACEHOLDER_AUTH_TOKENS:
+        return (
+            False,
+            "valid written_authorisation_ref is missing or a placeholder (confirmation flag alone does not authorise collection)",
+        )
+
+    auth_file = str(
+        coll_cfg.get("written_authorisation_file")
+        or coll_cfg.get("written_authorisation_evidence")
+        or ""
+    ).strip()
+    if auth_file:
+        if project_root is None:
+            return False, "written_authorisation_file specified without project_root for local verification"
+        base = project_root.resolve()
+        candidate = (base / auth_file).resolve()
+        if not candidate.is_relative_to(base) or not candidate.is_file() or candidate.stat().st_size == 0:
+            return False, f"configured written_authorisation_file missing or empty inside project root: {auth_file}"
+
+    return True, ref
+
+
+def has_platform_authorisation(settings: dict[str, Any], project_root: Path | None = None) -> bool:
+    """Return True only when verifiable written platform authorisation is configured."""
+    ok, _ = evaluate_platform_authorisation(settings, project_root=project_root)
+    return ok
+
+
+def _count_dq_statuses(dq_csv_path: Path) -> tuple[int, dict[str, int]]:
+    if not dq_csv_path.is_file():
+        return 0, {}
+    counts: dict[str, int] = {}
+    total = 0
+    with dq_csv_path.open("r", newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            total += 1
+            st = str(row.get("status", "")).strip().upper()
+            if st:
+                counts[st] = counts.get(st, 0) + 1
+    return total, counts
+
+
+def _compute_collection_gaps(
+    settings: dict[str, Any],
+    project_root: Path,
+    clean_csv_path: Path,
+    log_csv_path: Path,
+) -> list[str]:
+    """Compute exact uncollected targets and blocked/partial status dynamically from data on disk."""
+    gaps: list[str] = []
+    config_dir = project_root / "config"
+    enabled_locations: list[dict[str, Any]] = []
+    if (config_dir / "locations.yaml").is_file():
+        enabled_locations = [loc for loc in load_locations(config_dir) if loc.get("enabled")]
+
+    platforms_cfg = settings.get("platforms", {})
+    enabled_platforms = [p for p in ("blinkit", "zepto") if platforms_cfg.get(p, {}).get("enabled", True)]
+
+    present_cells: set[tuple[str, str]] = set()
+    unverified_loc_count = 0
+    unverified_rank_count = 0
+    clean_total = 0
+    if clean_csv_path.is_file():
+        with clean_csv_path.open("r", newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                clean_total += 1
+                present_cells.add((str(row.get("platform", "")).strip().lower(), str(row.get("pincode", "")).strip()))
+                if str(row.get("location_verification_status", "")).strip().lower() != "verified":
+                    unverified_loc_count += 1
+                if str(row.get("ranking_verified", "")).strip().lower() != "true":
+                    unverified_rank_count += 1
+
+    for platform in enabled_platforms:
+        missing_by_city: dict[str, list[str]] = {}
+        for loc in enabled_locations:
+            pin = str(loc.get("pincode", "")).strip()
+            city = str(loc.get("city", "")).strip()
+            if (platform, pin) not in present_cells:
+                missing_by_city.setdefault(city, []).append(pin)
+        if missing_by_city:
+            city_desc = ", ".join(f"{city} ({', '.join(pins)})" for city, pins in sorted(missing_by_city.items()))
+            gaps.append(f"{platform.title()} uncollected: {city_desc}")
+
+    if log_csv_path.is_file():
+        with log_csv_path.open("r", newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                status = str(row.get("status", "")).strip().lower()
+                if status in {"blocked", "partial", "failed"}:
+                    reason = str(row.get("error_message", "")).strip()
+                    reason_text = f": {reason}" if reason else ""
+                    gaps.append(
+                        f"{str(row.get('platform', '')).title()} {row.get('city', '')} {row.get('pincode', '')} logged '{status}'{reason_text}"
+                    )
+
+    if clean_total > 0:
+        if unverified_loc_count == clean_total:
+            gaps.append(f"Delivery locations unverified in {unverified_loc_count}/{clean_total} clean rows")
+        if unverified_rank_count == clean_total:
+            gaps.append(f"Customer-visible UI ranks pending verification in {unverified_rank_count}/{clean_total} clean rows")
+    return gaps
+
+
+def build_pipeline_summary(
+    settings: dict[str, Any],
+    project_root: Path,
+    collection_mode: str,
+    source_label: str,
+    execution_status: str,
+    restriction_note: str = "",
+) -> dict[str, Any]:
+    """Assemble pipeline summary metrics dynamically from generated artifacts."""
+    paths_cfg = settings.get("paths", {})
+    raw_csv_path = resolve_path(paths_cfg.get("raw_listings_csv", "data/raw/raw_listings.csv"), project_root)
+    clean_csv_path = resolve_path(paths_cfg.get("clean_listings_csv", "data/processed/listings_clean.csv"), project_root)
+    dq_csv_path = resolve_path(paths_cfg.get("dq_report_csv", "data/processed/dq_report.csv"), project_root)
+    log_csv_path = resolve_path(paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"), project_root)
+    reports_dir = resolve_path(paths_cfg.get("reports_dir", "data/processed/reports"), project_root)
+    analytics_dir = clean_csv_path.parent / "analytics"
+
+    raw_count = _has_non_empty_raw_csv(raw_csv_path)
+    clean_count = _has_non_empty_raw_csv(clean_csv_path)
+    dq_total, dq_counts = _count_dq_statuses(dq_csv_path)
+    analytics_count = len(list(analytics_dir.glob("*.csv"))) if analytics_dir.exists() else 0
+
+    excel_path = reports_dir / "quickcommerce_detergent_intel.xlsx"
+    word_path = reports_dir / "quickcommerce_detergent_intel.docx"
+    gaps = _compute_collection_gaps(settings, project_root, clean_csv_path, log_csv_path)
+    if restriction_note:
+        gaps.insert(0, f"Live collection restriction: {restriction_note}")
+
+    return {
+        "collection_mode": collection_mode,
+        "source": source_label,
+        "raw_observations": raw_count,
+        "clean_observations": clean_count,
+        "dq_total": dq_total,
+        "dq_counts": dq_counts,
+        "analytics_tables": analytics_count,
+        "excel_report": f"Generated ({excel_path.relative_to(project_root)})" if excel_path.is_file() else "Not generated",
+        "word_report": f"Generated ({word_path.relative_to(project_root)})" if word_path.is_file() else "Not generated",
+        "collection_gaps": gaps,
+        "execution_status": execution_status,
+    }
+
+
+def format_pipeline_summary(summary: dict[str, Any]) -> str:
+    """Format the pipeline summary block for CLI output and logs."""
+    dq_counts = summary.get("dq_counts") or {}
+    dq_detail = ", ".join(
+        f"{dq_counts.get(k, 0)} {k}" for k in ("PASS", "WARN", "FAIL", "INFO")
+    )
+    dq_str = f"{summary['dq_total']} ({dq_detail})" if summary["dq_total"] else "0"
+    gaps = summary.get("collection_gaps") or []
+    gaps_block = "; ".join(gaps) if gaps else "None"
+    return "\n".join(
+        [
+            "",
+            "EQ-REV PIPELINE SUMMARY",
+            "",
+            f"Collection mode: {summary['collection_mode']}",
+            f"Source: {summary['source']}",
+            "",
+            f"Raw observations: {summary['raw_observations']}",
+            f"Clean observations: {summary['clean_observations']}",
+            f"Data-quality checks: {dq_str}",
+            f"Analytics tables: {summary['analytics_tables']}",
+            "",
+            f"Excel report: {summary['excel_report']}",
+            f"Word report: {summary['word_report']}",
+            "",
+            f"Collection gaps: {gaps_block}",
+            f"Execution status: {summary['execution_status']}",
+            "",
+        ]
     )
 
 
 def run_stage(
     stage: str,
-    settings: dict,
+    settings: dict[str, Any],
     project_root: Path,
     platform_filter: list[str] | None = None,
     pincode_filter: str | None = None,
     keyword_filter: str | None = None,
     force: bool = False,
     city_filter: list[str] | None = None,
-) -> None:
-    """Dispatch execution to the requested pipeline stage."""
+    collect_if_authorized: bool = False,
+) -> dict[str, Any] | None:
+    """Dispatch execution to the requested pipeline stage and return summary metadata for 'all'."""
     logger = get_logger("cli")
     logger.info("Requested pipeline stage=%s (project_root=%s)", stage, project_root)
 
     if stage == "collect":
-        if not has_platform_authorisation(settings):
+        authorized, reason = evaluate_platform_authorisation(settings, project_root=project_root)
+        if not authorized:
             raise PermissionError(
-                "Live collection is disabled; obtain written platform authorisation and configure "
-                "an approved collection workflow (or use offline saved-response imports via etl.import_saved)."
+                f"Live collection is disabled; obtain written platform authorisation and configure "
+                f"an approved collection workflow ({reason}; or use offline saved-response imports via etl.import_saved)."
             )
         from collectors.run_collect import run_collection
 
@@ -123,29 +353,70 @@ def run_stage(
             force=force,
             city_filter=city_filter,
         )
+        return None
     elif stage == "parse":
         from etl.parse_raw import run_parse
 
         run_parse(settings=settings, project_root=project_root)
+        return None
     elif stage == "process":
         from etl.process import run_process
 
         run_process(settings=settings, project_root=project_root)
+        return None
     elif stage == "analyse":
         from analytics.run_analyse import run_analyse
 
         run_analyse(settings=settings, project_root=project_root)
+        return None
     elif stage == "report":
         from reports.run_report import run_report
 
         run_report(settings=settings, project_root=project_root)
+        return None
     elif stage == "all":
         paths_cfg = settings.get("paths", {})
         raw_json_root = resolve_path(paths_cfg.get("raw_json_dir", "data/raw_json"), project_root)
         raw_csv_path = resolve_path(paths_cfg.get("raw_listings_csv", "data/raw/raw_listings.csv"), project_root)
+        dq_csv_path = resolve_path(paths_cfg.get("dq_report_csv", "data/processed/dq_report.csv"), project_root)
+
+        collection_mode = "Offline"
+        source_label = "Raw CSV"
+        restriction_note = ""
+        new_capture_files = 0
+        had_non_success_collection = False
+
+        if collect_if_authorized:
+            authorized, reason = evaluate_platform_authorisation(settings, project_root=project_root)
+            if not authorized:
+                restriction_note = reason
+                collection_mode = "Offline (collection restricted)"
+                logger.warning(
+                    "Authorised live collection requested (--collect-if-authorized), but collection is restricted (%s). "
+                    "Skipping live requests and continuing in offline mode.",
+                    reason,
+                )
+            else:
+                from collectors.run_collect import run_collection
+
+                collection_mode = "Authorised Live"
+                logger.info("Written authorisation verified (ref=%s); running authorised collection.", reason)
+                collect_results = run_collection(
+                    settings=settings,
+                    project_root=project_root,
+                    platforms_filter=platform_filter,
+                    pincode_filter=pincode_filter,
+                    keyword_filter=keyword_filter,
+                    force=force,
+                    city_filter=city_filter,
+                )
+                new_capture_files = sum(r.raw_json_files_count for r in collect_results)
+                had_non_success_collection = any(r.status in {"blocked", "partial", "failed"} for r in collect_results)
+
         json_files = sorted(raw_json_root.rglob("*.json")) if raw_json_root.exists() else []
 
         if json_files:
+            source_label = "New authorised capture + Saved JSON" if new_capture_files > 0 else "Saved JSON"
             logger.info(
                 "Workflow A (from saved JSON): detected %d raw JSON files under %s; running parse -> process -> analyse -> report.",
                 len(json_files),
@@ -155,6 +426,7 @@ def run_stage(
         else:
             raw_count = _has_non_empty_raw_csv(raw_csv_path)
             if raw_count > 0:
+                source_label = "Raw CSV"
                 logger.info(
                     "Workflow B (from existing raw CSV): no saved JSON files under %s; preserving %s (%d rows) and running process -> analyse -> report.",
                     raw_json_root,
@@ -177,7 +449,20 @@ def run_stage(
                 pincode_filter=pincode_filter,
                 keyword_filter=keyword_filter,
                 force=force,
+                city_filter=city_filter,
             )
+
+        _, dq_counts = _count_dq_statuses(dq_csv_path)
+        has_dq_fail = dq_counts.get("FAIL", 0) > 0
+        execution_status = "PARTIAL" if (has_dq_fail or had_non_success_collection or bool(restriction_note)) else "SUCCESS"
+        return build_pipeline_summary(
+            settings=settings,
+            project_root=project_root,
+            collection_mode=collection_mode,
+            source_label=source_label,
+            execution_status=execution_status,
+            restriction_note=restriction_note,
+        )
     else:
         raise ValueError(f"Unsupported stage: {stage!r}")
 
@@ -199,7 +484,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logger = get_logger("cli")
 
     try:
-        run_stage(
+        summary = run_stage(
             stage=args.stage,
             settings=settings,
             project_root=project_root,
@@ -208,13 +493,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             keyword_filter=args.keyword,
             force=args.force,
             city_filter=args.city,
+            collect_if_authorized=args.collect_if_authorized,
         )
     except NotImplementedError as exc:
         logger.error("Stage not yet implemented: %s", exc)
         return 2
     except Exception:
         logger.exception("Pipeline failed during stage=%s", args.stage)
+        if args.stage == "all":
+            print(
+                "\nEQ-REV PIPELINE SUMMARY\n\nExecution status: FAILED\n",
+                flush=True,
+            )
         return 1
+
+    if summary is not None:
+        formatted = format_pipeline_summary(summary)
+        logger.info("Pipeline summary generated (status=%s).", summary["execution_status"])
+        print(formatted, flush=True)
 
     logger.info("Completed stage=%s successfully.", args.stage)
     return 0

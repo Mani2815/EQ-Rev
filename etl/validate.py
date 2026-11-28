@@ -127,7 +127,7 @@ def run_dq_checks(
     if trace_ok == total and not missing_files and all_paths_recorded:
         trace_status = "PASS"
         trace_details = f"unique_raw_files={len(unique_raw_files)}, missing=0"
-    elif not has_raw_json_dir_files and all_paths_recorded and unique_raw_files:
+    elif all_paths_recorded and unique_raw_files and (not has_raw_json_dir_files or trace_ok > 0):
         trace_status = "WARN"
         trace_details = (
             f"unique_raw_files={len(unique_raw_files)}, missing={len(missing_files)}; "

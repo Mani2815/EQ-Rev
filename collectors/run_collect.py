@@ -19,6 +19,7 @@ from collectors.base import (
 )
 from collectors.blinkit import BlinkitCollector
 from collectors.zepto import ZeptoCollector
+from etl.verification import record_session_sidecars
 from utils.config import load_keywords, load_locations, resolve_path
 from utils.logging_config import get_logger
 
@@ -159,6 +160,46 @@ def run_collection(
 
                         res = collector.collect(browser=browser, location=loc, keyword_cfg=kw)
                         append_collection_log(log_csv_path, res)
+                        if res.saved_files and res.status in {"success", "partial"}:
+                            session = {
+                                "platform": res.platform,
+                                "city": res.city,
+                                "pincode": str(res.pincode),
+                                "keyword": res.keyword,
+                                "scrape_ts": res.scrape_ts,
+                            }
+                            loc_rows: list[dict[str, str]] = []
+                            comp_rows: list[dict[str, str]] = []
+                            if (
+                                res.location_verification_status == "verified"
+                                and res.confirmed_pincode
+                                and res.location_evidence
+                                and (project_root / res.location_evidence).is_file()
+                            ):
+                                loc_rows.append(
+                                    {
+                                        **session,
+                                        "location_verified": "true",
+                                        "confirmed_city": res.city,
+                                        "confirmed_pincode": str(res.confirmed_pincode),
+                                        "location_evidence": res.location_evidence,
+                                        "resolved_location": res.resolved_location,
+                                    }
+                                )
+                            if (
+                                res.status == "success"
+                                and res.pagination_complete
+                                and res.pagination_evidence
+                                and (project_root / res.pagination_evidence).is_file()
+                            ):
+                                comp_rows.append(
+                                    {
+                                        **session,
+                                        "completeness_verified": "true",
+                                        "pagination_evidence": res.pagination_evidence,
+                                    }
+                                )
+                            record_session_sidecars(project_root, loc_rows, comp_rows)
                         results.append(res)
 
                         if res.status == "blocked":

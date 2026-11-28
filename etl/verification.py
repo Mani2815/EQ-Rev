@@ -5,10 +5,44 @@ existence; a human reviewer remains responsible for the evidence's contents.
 """
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 import pandas as pd
 
 SESSION = ["platform", "city", "pincode", "keyword", "scrape_ts"]
+LOCATION_SIDECAR_COLS = SESSION + ["location_verified", "confirmed_city", "confirmed_pincode", "location_evidence", "resolved_location"]
+COMPLETENESS_SIDECAR_COLS = SESSION + ["completeness_verified", "pagination_evidence"]
+
+
+def append_sidecar(path: Path, fieldnames: list[str], key_cols: list[str], new_records: list[dict[str, str]]) -> None:
+    """Append unique sidecar verification records by session key without overwriting prior entries."""
+    if not new_records:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    seen: set[tuple[str, ...]] = set()
+    if path.exists() and path.stat().st_size > 0:
+        with path.open("r", newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                seen.add(tuple(str(row.get(k, "")).strip() for k in key_cols))
+    to_add = [r for r in new_records if tuple(str(r.get(k, "")).strip() for k in key_cols) not in seen]
+    if not to_add and path.exists():
+        return
+    write_header = not path.exists() or path.stat().st_size == 0
+    with path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        if write_header:
+            writer.writeheader()
+        writer.writerows(to_add)
+
+
+def record_session_sidecars(
+    project_root: Path,
+    loc_rows: list[dict[str, str]],
+    comp_rows: list[dict[str, str]],
+) -> None:
+    """Persist location and session-completeness sidecars under data/verification/."""
+    append_sidecar(project_root / "data/verification/location_verifications.csv", LOCATION_SIDECAR_COLS, SESSION, loc_rows)
+    append_sidecar(project_root / "data/verification/session_completeness.csv", COMPLETENESS_SIDECAR_COLS, SESSION, comp_rows)
 
 
 def _evidence_file(root: Path, value: str) -> bool:

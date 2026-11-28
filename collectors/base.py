@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import secrets
 import time
@@ -10,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page, Response
@@ -78,6 +80,7 @@ class CaptureResult:
     location_verification_status: str = "unverified"
     location_evidence: str = ""
     pagination_complete: bool = False
+    pagination_evidence: str = ""
 
 
 def jittered_delay(min_seconds: float, max_seconds: float) -> float:
@@ -251,8 +254,13 @@ class BaseCollector:
         blocked_state: dict[str, str | None],
         is_target_response: Callable[[Response], bool],
     ) -> None:
+        target_host = urlparse(self.base_url).netloc
+        seen_digests: set[str] = set()
+
         def on_response(resp: Response) -> None:
-            if resp.status in self.abort_statuses and (self.platform in resp.url or "zepto" in resp.url):
+            if resp.status in self.abort_statuses and (
+                self.platform in resp.url or "zepto" in resp.url or (target_host and target_host in resp.url)
+            ):
                 blocked_state["reason"] = f"HTTP {resp.status} received from {resp.url}"
                 return
 
@@ -272,6 +280,10 @@ class BaseCollector:
 
             try:
                 raw_bytes = resp.body()
+                digest = hashlib.sha256(raw_bytes).hexdigest()
+                if digest in seen_digests:
+                    self.logger.debug("Skipping duplicate %s search response (sha256=%s)", self.platform, digest[:12])
+                    return
                 payload = json.loads(raw_bytes.decode("utf-8"))
                 saved_path = self._save_raw_response(
                     out_dir=out_dir,
@@ -279,6 +291,7 @@ class BaseCollector:
                     run_ts_compact=run_ts_compact,
                     page_seq=len(saved_files),
                 )
+                seen_digests.add(digest)
                 saved_files.append(saved_path)
                 parsed_bodies.append(payload)
                 self.logger.info(
@@ -347,6 +360,10 @@ class BaseCollector:
                     raw_json_dir=rel_out_dir,
                     saved_files=exc.saved_files,
                 )
+            except ValueError as exc:
+                last_error = str(exc)
+                self.logger.error("Location or schema validation failed cleanly without retry: %s", last_error)
+                break
             except Exception as exc:
                 last_error = str(exc)
                 self.logger.warning(

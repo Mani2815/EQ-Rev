@@ -26,6 +26,11 @@ logging:
 
 collection:
   # Compliance rules: low volume, 3-6s delay with jitter, stop on CAPTCHA/403/429
+  # Live collection remains disabled unless written platform authorisation is supplied
+  # via config/authorisation.local.yaml (gitignored) or real non-placeholder fields below:
+  # written_authorisation_confirmed: false
+  # written_authorisation_ref: ""
+  # written_authorisation_file: ""
   delay_min_seconds: 3.0
   delay_max_seconds: 6.0
   max_retries: 2

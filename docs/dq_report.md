@@ -12,7 +12,7 @@ Generated from `data/processed/dq_report.csv` after running the offline ETL vali
 
 ## 2. Automated Validation Results (`data/processed/dq_report.csv`)
 
-Summary: **32 checks total** — **22 PASS**, **4 WARN**, **0 FAIL**, **6 INFO** (coverage matrix rows).
+Summary: **32 checks total** — **22 PASS**, **4 WARN**, **0 FAIL**, **6 INFO** with local saved JSON payloads (**21 PASS**, **5 WARN**, **0 FAIL**, **6 INFO** in a clean Git clone where `raw_json_file_exists_on_disk` logs `WARN`).
 
 - **Completeness (`13` column checks — `12 PASS`, `1 WARN`):**
   - **100.0% PASS (`613/613`):** `product_id`, `product_name`, `brand`, `price`, `mrp`, `pack_size_raw`, `in_stock`, `is_sponsored`, `rank`, and `raw_json_file`.

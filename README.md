@@ -10,28 +10,51 @@ Offline-first competitive intelligence, search-ranking analytics, and reporting 
 - **Platforms & requested coverage:** **Zepto** across 5 requested cities (`Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`; 10 PINs; `561` clean rows) and **Blinkit** in `Bengaluru` (`560034` and `560038`; `52` clean rows; PIN `560038` encountered `HTTP 429`).
 - **Evidence-first safeguards:** Source ranks stay `pending` without UI verification, requested PINs remain `unverified` delivery locations, missing sponsorship metadata stays `unknown` (never assumed `organic`), and volume (`INR/L`) is never mixed with weight (`INR/kg`).
 
-## 2. Architecture & Offline Workflows
+## 2. Architecture & One-Command Pipeline
 
-`run_pipeline.py --stage all` automatically detects which reviewed inputs exist on disk:
+`python run_pipeline.py --stage all` supports two reproducible execution modes and prints an `EQ-REV PIPELINE SUMMARY` with dynamically calculated observation counts, DQ checks, analytics count, reports, and collection gaps:
 
-- **Workflow A (from saved raw JSON payloads):** `data/raw_json/*.json` → `parse` → `data/raw/raw_listings.csv` → `process` → `analyse` → `report`.
-- **Workflow B (from committed raw CSV in a clean Git clone):** `data/raw/raw_listings.csv` (preserved untouched) → `process` → `analyse` → `report`.
+1. **Offline reproducibility (default `--stage all`):**
+   - **Workflow A (from saved raw JSON payloads):** `data/raw_json/*.json` → `parse` → `data/raw/raw_listings.csv` → `process` → `analyse` → `report` (appends only new keys while preserving existing `raw_listings.csv` observations).
+   - **Workflow B (from committed raw CSV in a clean Git clone):** `data/raw/raw_listings.csv` (preserved untouched) → `process` → `analyse` → `report`.
+2. **Authorised live collection (`--stage all --collect-if-authorized`):**
+   - Evaluates verifiable written platform authorisation (`written_authorisation_confirmed: true` **plus** a non-placeholder `written_authorisation_ref`, supplied locally via gitignored `config/authorisation.local.yaml` or `config/settings.yaml`; an optional `written_authorisation_file` is also verified if provided). A boolean flag alone does not authorise requests.
+   - Without valid written authorisation, live requests are skipped, the collection restriction is reported, and `--stage all --collect-if-authorized` continues offline from approved local data.
 
-Raw JSON payloads (`data/raw_json/`), unverified sidecars (`data/verification/`), secrets, and pre-built report binaries stay excluded from Git, while `data/raw/raw_listings.csv`, `data/processed/listings_clean.csv`, `dq_report.csv`, `collection_log.csv`, and all `46` CSVs in `data/processed/analytics/` are committed so Streamlit Cloud and clean clones work immediately offline.
+Raw JSON payloads (`data/raw_json/`), unverified sidecars (`data/verification/`), local authorisation configs (`config/*.local.yaml`), secrets, and pre-built report binaries stay excluded from Git, while `data/raw/raw_listings.csv`, `data/processed/listings_clean.csv`, `dq_report.csv`, `collection_log.csv`, and all `46` CSVs in `data/processed/analytics/` are committed so Streamlit Cloud and clean clones work immediately offline.
 
 ## 3. Installation
 
 Requires **Python 3.11+**.
 
+### Fresh-Clone Offline Setup (Interviewer / Demo Mode)
+
+No Playwright browser or manual CSV upload is needed:
+
 ```bash
 git clone https://github.com/Mani2815/EQ-Rev.git
 cd EQ-Rev
-python3.11 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+
+python run_pipeline.py --stage all
+streamlit run app/streamlit_app.py
 ```
 
-Collector browser dependencies (`playwright`, `kaleido`) are separated into `requirements-collect.txt` and are not needed for offline ETL, dashboard execution, report generation, or automated tests.
+### Optional Authorised Live Collection & Local Browser Fixture Setup
+
+Collector browser dependencies (`playwright`, `kaleido`) live in `requirements-collect.txt`:
+
+```bash
+pip install -r requirements-collect.txt
+python -m playwright install chromium
+
+# Explicit live opt-in (runs offline fallback cleanly unless written authorisation is configured):
+python run_pipeline.py --stage all --collect-if-authorized
+```
+
+The end-to-end Playwright Chromium tests (`tests/test_blinkit_playwright_e2e.py`) verify browser startup, PIN selection/rejection, search response interception, HTTP 429 termination, incomplete pagination flags, JSON capture, and cleanup exclusively against a controlled local `127.0.0.1` HTTP test fixture (never contacting external marketplace servers).
 
 ## 4. Offline Pipeline & Tests
 
@@ -39,7 +62,7 @@ Collector browser dependencies (`playwright`, `kaleido`) are separated into `req
 # Run full offline pipeline (Workflow A with raw JSONs, or Workflow B from committed raw_listings.csv)
 python run_pipeline.py --stage all
 
-# Individual stages (--stage parse requires saved JSON files; --stage collect is disabled)
+# Individual stages (--stage parse requires saved JSON files; --stage collect requires written authorisation)
 python run_pipeline.py --stage process
 python run_pipeline.py --stage analyse
 python run_pipeline.py --stage report
@@ -70,7 +93,7 @@ The app loads `data/processed/listings_clean.csv` automatically from the reposit
 | Processed observations | 613 | `data/processed/listings_clean.csv` |
 | Canonical brands | 20 | `config/brand_map.yaml` |
 | Analytics CSV tables | 46 | `data/processed/analytics/*.csv` |
-| Data-quality checks | 32 (`22 PASS`, `4 WARN`, `0 FAIL`, `6 INFO`) | `data/processed/dq_report.csv` |
+| Data-quality checks | 32 (`22 PASS`, `4 WARN`, `0 FAIL`, `6 INFO` locally; `21 PASS`, `5 WARN` in clean clone) | `data/processed/dq_report.csv` |
 | Capture log entries | 12 (`11 success`, `1 blocked`) | `data/processed/collection_log.csv` |
 
 ## 7. Documentation
@@ -89,4 +112,4 @@ Assignment documentation with implementation screenshots is stored in `EQREV_Ass
 - **Uneven platform coverage:** Zepto observations cover five requested cities; Blinkit observations cover Bengaluru only (`560038` was interrupted by HTTP 429).
 - **Pending UI & location verification:** All `613` processed rows remain `location_verification_status='unverified'` and `rank_verification_status='pending'` (`0` eligible matched cross-platform SKU comparisons).
 - **Incomplete metadata & units:** `602` rows have `sponsored_status='unknown'` (not counted as organic), and `26` ambiguous `'X or Y'` pack strings keep unit pricing `NaN`.
-- **Source-data rights:** Live collection stays disabled (`run_pipeline.py --stage collect` raises `PermissionError`); inclusion of project CSVs in this repository for offline assignment reproducibility does not grant third-party platform redistribution rights.
+- **Source-data rights:** Live collection stays off during normal `--stage all` runs (`--stage collect` raises `PermissionError` without verifiable written authorisation, and `--stage all --collect-if-authorized` falls back cleanly to offline mode); inclusion of project CSVs in this repository for offline assignment reproducibility does not grant third-party platform redistribution rights.
