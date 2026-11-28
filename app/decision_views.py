@@ -85,7 +85,7 @@ def decision_analysis(df: pd.DataFrame, tables: dict[str, pd.DataFrame], key: st
         data = tables["decision_city_brand_verified"]; data = data[data.platform.eq(platform)]
         if data.city.nunique() < 2: st.info("Insufficient Evidence: comparing brand representation across cities requires observations from at least two independently confirmed delivery cities."); return
         top = data.groupby("brand").placements.sum().nlargest(10).index
-        heat = data[data.brand.isin(top)].pivot(index="city", columns="brand", values="placements").reindex(["Bengaluru", "Chennai", "Mumbai", "Hyderabad", "Delhi"])
+        heat = data[data.brand.isin(top)].pivot(index="city", columns="brand", values="placements").reindex(sorted(data.city.dropna().astype(str).unique()))
         # Missing city/platform combinations remain NaN; missing brands in observed
         # cities are zero observed placements in these captured results.
         observed_cities = set(data.city)

@@ -75,20 +75,19 @@ def ranking_analysis(df: pd.DataFrame, tables: dict[str, pd.DataFrame], key: str
         fig = px.scatter(subset, x="source_reported_rank", y="brand", color="sponsored_status", symbol="sponsored_status", hover_data=["product_name", "platform", "city", "keyword", "capture_status", "rank_verification_status"], color_discrete_map={"sponsored": "#C2410C", "organic": "#475569", "unknown": "#9A3412"}, labels={"source_reported_rank": "Source position (provisional)", "brand": "Brand", "sponsored_status": "Status"})
         _plot(fig, subset, f"Showing {len(subset)} observations (maximum 200). Sponsored, confirmed organic and unknown are distinct; position is not proof that sponsorship caused a rank.")
     elif view == options[4]:
-        source = df.reset_index(drop=True)
         required = {"location_verification_status", "confirmed_pincode"}
-        if not required.issubset(source.columns):
+        if not required.issubset(products.columns):
             st.info("Insufficient evidence: independently verified delivery locations are required for city ranking comparisons."); return
-        valid = source.location_verification_status.eq("verified") & source.confirmed_pincode.notna() & source.confirmed_pincode.astype(str).str.strip().ne("")
+        valid = products.location_verification_status.astype(str).str.lower().eq("verified") & products.confirmed_pincode.notna() & products.confirmed_pincode.astype(str).str.strip().ne("")
         complete = products.groupby(SESSION_FIELDS, dropna=False).capture_status.transform(lambda s: s.eq("complete").all())
-        candidate = products[valid.to_numpy() & products.ui_verified_rank.notna().to_numpy() & ~products.duplicate_verified_position.to_numpy() & complete.to_numpy()].copy()
+        candidate = products[valid & products.ui_verified_rank.notna() & ~products.duplicate_verified_position & complete].copy()
         if candidate.city.nunique() < 2:
             st.info("Insufficient evidence: at least two confirmed cities with independently verified ranks from complete sessions are required."); return
         data = candidate.groupby(["platform", "city", "brand"], as_index=False).agg(average_verified_rank=("ui_verified_rank", "mean"), observations=("ui_verified_rank", "size"))
         platform = st.selectbox("Platform for verified city ranks", sorted(data.platform.unique()), key=f"rank_city_platform_{key}")
         data = data[data.platform.eq(platform)]
         if data.city.nunique() < 2: st.info("This platform has fewer than two confirmed cities with verified rankings."); return
-        matrix = data.pivot(index="city", columns="brand", values="average_verified_rank").reindex(["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai"])
+        matrix = data.pivot(index="city", columns="brand", values="average_verified_rank").reindex(sorted(data.city.dropna().astype(str).unique()))
         fig = px.imshow(matrix, color_continuous_scale=["#FFF7ED", "#C2410C"], aspect="auto", labels={"x": "Brand", "y": "Confirmed city", "color": "Average rank"})
         _plot(fig, data, "Blank cells mean no eligible observations, not zero visibility. Averages describe verified positions in the selected sessions only.")
     else:

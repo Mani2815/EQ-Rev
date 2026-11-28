@@ -117,3 +117,176 @@ comparison(ctx)
     assert not app.exception
     assert not any(item.label == "Choose a view" for item in app.radio)
     assert any(item.value == "Commercial Opportunities" for item in app.subheader)
+
+
+def test_overview_shows_platform_breakdown_and_dq_counts():
+    source = '''from app.streamlit_app import *
+settings = load_settings(ROOT / "config/settings.yaml")
+ctx = {"df": load_file(ROOT / "data/processed/listings_clean.csv"), "raw": load_file(ROOT / "data/raw/raw_listings.csv"), "dq": load_file(ROOT / "data/processed/dq_report.csv"), "log": load_file(ROOT / "data/processed/collection_log.csv"), "settings": settings, "imported": False}
+explorer(ctx)
+'''
+    app = AppTest.from_string(source, default_timeout=30).run()
+    assert not app.exception, [e.message for e in app.exception]
+    metric_map = {m.label: m.value for m in app.metric}
+    assert metric_map["Raw observations"] == "636"
+    assert metric_map["Processed observations"] == "613"
+    assert metric_map["Blinkit processed"] == "52"
+    assert metric_map["Zepto processed"] == "561"
+    assert "PASS" in metric_map["Data quality checks"]
+    assert "0 FAIL" in metric_map["Data quality checks"]
+
+
+@pytest.mark.parametrize("option_index", list(range(14)))
+def test_all_decision_questions_render_without_exception(option_index):
+    source = '''from app.streamlit_app import *
+settings = load_settings(ROOT / "config/settings.yaml")
+df = load_file(ROOT / "data/processed/listings_clean.csv")
+tables = analytics_for_selection(df, settings)
+decision_analysis(df, tables, "qa")
+'''
+    app = AppTest.from_string(source, default_timeout=30).run()
+    assert not app.exception, [e.message for e in app.exception]
+    q_box = next(s for s in app.selectbox if s.label == "Choose a business question")
+    q_box.set_value(q_box.options[option_index]).run(timeout=30)
+    assert not app.exception, [e.message for e in app.exception]
+
+
+@pytest.mark.parametrize("view_index", list(range(6)))
+def test_all_ranking_views_render_without_exception(view_index):
+    source = '''from app.streamlit_app import *
+settings = load_settings(ROOT / "config/settings.yaml")
+df = load_file(ROOT / "data/processed/listings_clean.csv")
+tables = analytics_for_selection(df, settings)
+ranking_analysis(df, tables, "qa_rank")
+'''
+    app = AppTest.from_string(source, default_timeout=30).run()
+    assert not app.exception, [e.message for e in app.exception]
+    r_box = next(s for s in app.selectbox if s.label == "Ranking question")
+    r_box.set_value(r_box.options[view_index]).run(timeout=30)
+    assert not app.exception, [e.message for e in app.exception]
+
+
+def test_empty_filter_selection_does_not_crash_pages():
+    source = '''from app.streamlit_app import *
+settings = load_settings(ROOT / "config/settings.yaml")
+empty_df = load_file(ROOT / "data/processed/listings_clean.csv").iloc[0:0].copy()
+ctx = {"df": empty_df, "raw": load_file(ROOT / "data/raw/raw_listings.csv"), "dq": load_file(ROOT / "data/processed/dq_report.csv"), "log": load_file(ROOT / "data/processed/collection_log.csv"), "settings": settings, "imported": False}
+explorer(ctx)
+platform_page(ctx, "blinkit")
+platform_page(ctx, "zepto")
+comparison(ctx)
+methodology(ctx)
+'''
+    app = AppTest.from_string(source, default_timeout=30).run()
+    assert not app.exception, [e.message for e in app.exception]
+
+
+def test_methodology_shows_provenance_dq_and_rate_limit_notes():
+    source = '''from app.streamlit_app import *
+settings = load_settings(ROOT / "config/settings.yaml")
+ctx = {"df": load_file(ROOT / "data/processed/listings_clean.csv"), "raw": load_file(ROOT / "data/raw/raw_listings.csv"), "dq": load_file(ROOT / "data/processed/dq_report.csv"), "log": load_file(ROOT / "data/processed/collection_log.csv"), "settings": settings, "imported": False}
+methodology(ctx)
+'''
+    app = AppTest.from_string(source, default_timeout=30).run()
+    assert not app.exception, [e.message for e in app.exception]
+    metric_map = {m.label: m.value for m in app.metric}
+    assert int(metric_map["DQ checks"]) == 32
+    assert int(metric_map["FAIL"]) == 0
+    subheaders = [s.value for s in app.subheader]
+    assert "Collection provenance & response analysis" in subheaders
+    assert "Rate-limit & collection coverage limitations" in subheaders
+
+
+def test_all_sidebar_filters_and_search_execute_cleanly():
+    app = AppTest.from_file(str(ROOT / "app/streamlit_app.py"), default_timeout=30).run()
+    assert not app.exception
+    plat_box = next(m for m in app.multiselect if m.label == "Platform")
+    plat_box.select("blinkit").run(timeout=30)
+    assert set(app.dataframe[0].value["platform"]) == {"blinkit"}
+
+    pin_box = next(m for m in app.multiselect if m.label == "Requested PIN code")
+    pin_box.select("560034").run(timeout=30)
+    assert set(app.dataframe[0].value["pincode"]) == {"560034"}
+
+    brand_box = next(m for m in app.multiselect if m.label == "Brand")
+    first_brand = brand_box.options[0]
+    brand_box.select(first_brand).run(timeout=30)
+    assert set(app.dataframe[0].value["brand"]) == {first_brand}
+
+    search_box = next(t for t in app.text_input if t.label == "Search product or brand")
+    search_box.set_value(first_brand).run(timeout=30)
+    assert not app.exception
+    assert set(app.dataframe[0].value["brand"]) == {first_brand}
+
+    sp_box = next(s for s in app.selectbox if s.label == "Sponsored status")
+    sp_box.set_value("Sponsored").run(timeout=30)
+    assert not app.exception
+
+
+def test_data_explorer_columns_price_filter_and_source_labels():
+    app = AppTest.from_file(str(ROOT / "app/streamlit_app.py"), default_timeout=30).run()
+    assert not app.exception
+    metric_map = {m.label: m.value for m in app.metric}
+    for required_metric in ("Raw observations", "Processed observations", "Requested cities", "PIN codes", "Unique brands", "Available products", "Blinkit processed", "Zepto processed"):
+        assert required_metric in metric_map
+    table = app.dataframe[0].value
+    for required_col in ("platform", "city", "pincode", "product_id", "product_name", "brand", "price", "mrp", "discount_pct", "rank", "scrape_ts", "capture_source", "raw_json_file", "verification_summary"):
+        assert required_col in table.columns
+    price_slider = next(s for s in app.slider if s.label == "Selling price range (₹)")
+    price_slider.set_range(200.0, 400.0).run(timeout=30)
+    assert not app.exception
+    filtered = app.dataframe[0].value
+    assert not filtered.empty
+    assert filtered["price"].between(200.0, 400.0).all()
+
+
+def test_expanded_blinkit_manual_cities_and_zepto_separation():
+    source = '''import pandas as pd
+from app.streamlit_app import *
+settings = load_settings(ROOT / "config/settings.yaml")
+base_df = load_file(ROOT / "data/processed/listings_clean.csv")
+sample = base_df[base_df["platform"].eq("blinkit")].head(2).copy().reset_index(drop=True)
+sample.loc[0, ["city", "requested_city", "pincode", "requested_pincode", "product_id", "product_name", "price", "mrp", "scrape_ts", "capture_status", "location_verification_status", "rank_verification_status", "raw_json_file"]] = [
+    "Chennai", "Chennai", "600017", "600017", "manual-chn-1", "Surf Excel Matic Liquid 1 L", 249.0, 299.0, "2026-11-28T10:00:00Z", "partial", "unverified", "unverified",
+    "data/raw_json/blinkit/Chennai/600017/liquid_detergent/20261128T100000Z_0123456789abcdef.json",
+]
+sample.loc[1, ["city", "requested_city", "pincode", "requested_pincode", "product_id", "product_name", "price", "mrp", "scrape_ts", "capture_status", "location_verification_status", "rank_verification_status", "raw_json_file"]] = [
+    "Mumbai", "Mumbai", "400050", "400050", "manual-mum-1", "Ariel Matic Liquid 2 L", 399.0, 460.0, "2026-11-28T10:05:00Z", "partial", "unverified", "unverified",
+    "data/raw_json/blinkit/Mumbai/400050/liquid_detergent/20261128T100500Z_fedcba9876543210.json",
+]
+combined = pd.concat([base_df, sample], ignore_index=True)
+raw_df = load_file(ROOT / "data/raw/raw_listings.csv")
+ctx = {"df": combined, "raw": raw_df, "dq": load_file(ROOT / "data/processed/dq_report.csv"), "log": load_file(ROOT / "data/processed/collection_log.csv"), "settings": settings, "imported": False}
+explorer(ctx)
+'''
+    app = AppTest.from_string(source, default_timeout=30).run()
+    assert not app.exception, [e.message for e in app.exception]
+    metric_map = {m.label: m.value for m in app.metric}
+    assert metric_map["Blinkit processed"] == "54"
+    assert metric_map["Zepto processed"] == "561"
+    assert "Chennai" in metric_map["Blinkit cities"]
+    assert "Mumbai" in metric_map["Blinkit cities"]
+
+    city_box = next(m for m in app.multiselect if m.label == "Requested city")
+    city_box.select("Chennai").run(timeout=30)
+    plat_box = next(m for m in app.multiselect if m.label == "Platform")
+    plat_box.select("blinkit").run(timeout=30)
+    table = app.dataframe[0].value
+    assert list(table["product_id"]) == ["manual-chn-1"]
+    assert list(table["capture_source"]) == ["Manual API capture"]
+    assert "unverified" in table.iloc[0]["verification_summary"].lower()
+
+    blinkit_app = AppTest.from_string(source.replace("explorer(ctx)", "platform_page(ctx, 'blinkit')"), default_timeout=30).run()
+    assert not blinkit_app.exception
+    blinkit_cities = next(m for m in blinkit_app.multiselect if m.label == "Requested city").options
+    assert {"Bengaluru", "Chennai", "Mumbai"}.issubset(set(blinkit_cities))
+
+    zepto_app = AppTest.from_string(source.replace("explorer(ctx)", "platform_page(ctx, 'zepto')"), default_timeout=30).run()
+    assert not zepto_app.exception
+    assert {m.label: m.value for m in zepto_app.metric}["Observations"] == "561"
+
+    comp_app = AppTest.from_string(source.replace("explorer(ctx)", "comparison(ctx)"), default_timeout=30).run()
+    assert not comp_app.exception
+    city_matrix = next(d.value for d in comp_app.dataframe if "blinkit_observations" in d.value.columns)
+    chn_row = city_matrix[city_matrix["city"] == "Chennai"].iloc[0]
+    assert int(chn_row["blinkit_observations"]) == 1 and int(chn_row["zepto_observations"]) == 118
