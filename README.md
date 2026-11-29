@@ -62,6 +62,38 @@ from the checked-in CSV and then launch the dashboard. Website structure,
 serviceability and access can change; successful live extraction is not assured.
 Streamlit Cloud uses saved CSVs, not a hosted Playwright browser.
 
+### Choose platforms and cities from the command line
+
+By default, `--stage live` selects both enabled platforms and all five enabled
+cities in `config/locations.yaml`. Supply one or more names to narrow collection:
+
+```bash
+# One platform, one city
+python run_pipeline.py --stage live --platform blinkit --city Bengaluru
+python run_pipeline.py --stage live --platform zepto --city Chennai
+
+# Both platforms, selected cities
+python run_pipeline.py --stage live --platform blinkit zepto --cities Hyderabad Mumbai Delhi
+
+# One platform, all five cities
+python run_pipeline.py --stage live --platform zepto --cities Bengaluru Chennai Hyderabad Mumbai Delhi
+
+# Limit a city to one configured reference PIN and keyword
+python run_pipeline.py --stage live --platform blinkit --city Mumbai --pincode 400050 --keyword "liquid detergent"
+```
+
+`--platforms` is an alias for `--platform`; `--cities` is an alias for `--city`.
+Names are case-insensitive. Use `Hyderabad` as the city spelling; unknown or
+disabled cities cause an error instead of being silently skipped. Run
+`python run_pipeline.py --stage live --preflight --platform blinkit zepto --cities Bengaluru Chennai Hyderabad Mumbai Delhi`
+to inspect targets and restrictions without making marketplace requests.
+
+These filters select collection targets only. Processing and reports include the
+full preserved dataset, and the dashboard provides filters for viewing subsets.
+Collection still requires the authorisation and historical-block conditions
+above; a selected target may be unavailable or blocked, and its data is never
+invented.
+
 ## 3. Installation
 
 Requires **Python 3.11+**.

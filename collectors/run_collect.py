@@ -381,9 +381,12 @@ def _select_targets(
 
     if city_filter:
         wanted_cities = {str(c).strip().casefold() for c in city_filter if str(c).strip()}
+        available_cities = {str(loc.get("city", "")).strip().casefold() for loc in locations}
+        unknown_cities = wanted_cities - available_cities
+        if unknown_cities:
+            names = ", ".join(sorted({str(loc.get("city", "")) for loc in locations}))
+            raise ValueError(f"Unknown or disabled city: {', '.join(sorted(unknown_cities))}. Enabled cities: {names}.")
         locations = [loc for loc in locations if str(loc.get("city", "")).strip().casefold() in wanted_cities]
-        if not locations:
-            raise ValueError(f"No enabled location matched city_filter={city_filter!r}")
 
     if pincode_filter:
         locations = [loc for loc in locations if str(loc["pincode"]) == str(pincode_filter)]

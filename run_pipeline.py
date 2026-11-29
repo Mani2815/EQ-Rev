@@ -53,17 +53,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override logging level from settings.yaml.",
     )
     parser.add_argument(
-        "--platform",
-        nargs="*",
+        "--platform", "--platforms",
+        nargs="+",
+        type=str.lower,
         choices=("blinkit", "zepto"),
         default=None,
-        help="Optional platform filter for collection stage.",
+        help="One or both platforms (blinkit, zepto); defaults to all enabled platforms.",
     )
     parser.add_argument(
-        "--city",
-        nargs="*",
+        "--city", "--cities",
+        nargs="+",
         default=None,
-        help="Optional city filter(s) for collection stage (e.g. Chennai Delhi Hyderabad Mumbai).",
+        help="One or more configured cities (Bengaluru, Chennai, Hyderabad, Mumbai, Delhi); case-insensitive.",
     )
     parser.add_argument(
         "--pincode",
