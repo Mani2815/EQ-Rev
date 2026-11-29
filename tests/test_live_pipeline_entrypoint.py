@@ -68,3 +68,37 @@ def test_live_pipeline_processes_both_captured_responses(monkeypatch, tmp_path):
     assert set(clean.platform) == {'blinkit', 'zepto'}
     assert (tmp_path / 'data/processed/reports/quickcommerce_detergent_intel.xlsx').is_file()
     assert (tmp_path / 'data/processed/reports/quickcommerce_detergent_intel.docx').is_file()
+
+
+def test_research_use_is_explicit_and_does_not_claim_written_permission(monkeypatch, tmp_path):
+    from utils.config import evaluate_platform_authorisation
+    ok, reason = evaluate_platform_authorisation({'collection': {}}, tmp_path)
+    assert not ok
+    ok, reason = evaluate_platform_authorisation({'collection': {'research_use_accepted': True}}, tmp_path)
+    assert ok and 'permission not verified' in reason
+
+
+def test_research_use_flag_passes_through_without_starting_a_browser(monkeypatch, tmp_path):
+    import utils.config as config
+    seen = {}
+    monkeypatch.setattr(config, 'get_project_root', lambda: tmp_path)
+    monkeypatch.setattr(config, 'load_settings', lambda _: {'collection': {}})
+    monkeypatch.setattr(run_pipeline, 'setup_logging_from_settings', lambda **kwargs: None)
+    def fake_stage(**kwargs):
+        seen.update(kwargs)
+        return None
+    monkeypatch.setattr(run_pipeline, 'run_stage', fake_stage)
+    assert run_pipeline.main(['--stage', 'live', '--research-use', '--platform', 'blinkit', '--city', 'Mumbai', '--pincode', '400050']) == 0
+    assert seen['settings']['collection']['research_use_accepted'] is True
+    assert seen['resume_after_access_renewal'] is False
+
+
+def test_research_use_does_not_bypass_historical_block(tmp_path):
+    from collectors.run_collect import evaluate_block_resumption
+    settings = {'collection': {'research_use_accepted': True}}
+    block = [{'platform': 'blinkit', 'city': 'Mumbai', 'pincode': '400050',
+              'scrape_ts': '2026-11-28T00:00:00Z', 'status': 'blocked',
+              'scope': 'platform', 'error_message': 'HTTP 429 search API'}]
+    allowed, reason = evaluate_block_resumption('blinkit', settings, tmp_path, block)
+    assert not allowed
+    assert '--resume-after-access-renewal' in reason

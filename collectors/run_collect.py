@@ -171,7 +171,7 @@ def evaluate_block_resumption(
         if not resume_after_access_renewal:
             return (
                 False,
-                f"historical block logged on {latest_desc}; pass --resume-after-access-renewal only after written authorisation, renewed access confirmation, and >={int(BLOCK_COOLDOWN_HOURS)}h cooldown",
+                f"historical block logged on {latest_desc}; pass --resume-after-access-renewal only after explicit collection authorization, renewed access confirmation, and >={int(BLOCK_COOLDOWN_HOURS)}h cooldown",
             )
 
         auth_ok, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
@@ -565,7 +565,7 @@ def format_collection_preflight(diag: dict[str, Any]) -> str:
             "EQ-REV COLLECTION PREFLIGHT DIAGNOSTIC",
             "",
             f"Playwright / Chromium: {pw_line}",
-            f"Written authorisation: {auth_line}",
+            f"Collection basis: {auth_line}",
             f"Completed logged targets: {diag['completed_count']}",
             f"Skipped historical blocked targets ({len(skipped_blocked)}): {skipped_blocked_desc}",
             f"Pending targets ({len(pending)}): {pending_desc}",

@@ -18,8 +18,8 @@ Offline-first competitive intelligence, search-ranking analytics, and reporting 
    - **Workflow A (from saved raw JSON payloads):** `data/raw_json/*.json` → `parse` → `data/raw/raw_listings.csv` → `process` → `analyse` → `report` (appends only new keys while preserving existing `raw_listings.csv` observations).
    - **Workflow B (from committed raw CSV in a clean Git clone):** `data/raw/raw_listings.csv` (preserved untouched) → `process` → `analyse` → `report`.
 2. **Authorised live collection (`--stage all --collect-if-authorized`):**
-   - Evaluates verifiable written platform authorisation (`written_authorisation_confirmed: true` **plus** a non-placeholder `written_authorisation_ref`, supplied locally via gitignored `config/authorisation.local.yaml` or `config/settings.yaml`; an optional `written_authorisation_file` is also verified if provided). A boolean flag alone does not authorise requests.
-   - Without valid written authorisation, live requests are skipped, the collection restriction is reported, and `--stage all --collect-if-authorized` continues offline from approved local data.
+   - Requires either `--research-use` (an explicit user acceptance of responsibility, not proof of platform permission) or configured written authorisation. A written-authorisation boolean alone is insufficient.
+   - Without either choice, live requests are skipped and the offline workflow continues with a restriction reported.
 
 Raw JSON payloads (`data/raw_json/`), unverified sidecars (`data/verification/`), local authorisation configs (`config/*.local.yaml`), secrets, and pre-built report binaries stay excluded from Git, while `data/raw/raw_listings.csv`, `data/processed/listings_clean.csv`, `dq_report.csv`, `collection_log.csv`, and all `46` CSVs in `data/processed/analytics/` are committed so Streamlit Cloud and clean clones work immediately offline.
 
@@ -33,10 +33,11 @@ produces no new response files, is reported as partial and returns exit code 2.
 Existing observations are retained and deduplicated. This command does not
 silently describe an offline fallback as a successful extraction.
 
-A fresh checkout needs authorised access, local Python and a headed Chromium
-session. Place the following in the gitignored `config/authorisation.local.yaml`
-using a real permission reference; do not commit credentials or claim permission
-that you do not have:
+A fresh checkout needs local Python and a headed Chromium session. If you
+accept responsibility for low-volume research-use collection, pass
+`--research-use` explicitly. This self-attestation does not assert that a
+platform has granted permission. If you have written permission instead, place
+its real reference in the gitignored `config/authorisation.local.yaml`:
 
 ```yaml
 collection:
@@ -49,7 +50,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-collect.txt
 python -m playwright install chromium
-python run_pipeline.py --stage live
+
+# Inspect restrictions first, then run one PIN as a pilot.
+python run_pipeline.py --stage live --preflight --research-use --platform blinkit --city Mumbai --pincode 400050
+python run_pipeline.py --stage live --research-use --platform blinkit --city Mumbai --pincode 400050
 streamlit run app/streamlit_app.py
 ```
 
@@ -69,28 +73,28 @@ cities in `config/locations.yaml`. Supply one or more names to narrow collection
 
 ```bash
 # One platform, one city
-python run_pipeline.py --stage live --platform blinkit --city Bengaluru
-python run_pipeline.py --stage live --platform zepto --city Chennai
+python run_pipeline.py --stage live --research-use --platform blinkit --city Bengaluru
+python run_pipeline.py --stage live --research-use --platform zepto --city Chennai
 
 # Both platforms, selected cities
-python run_pipeline.py --stage live --platform blinkit zepto --cities Hyderabad Mumbai Delhi
+python run_pipeline.py --stage live --research-use --platform blinkit zepto --cities Hyderabad Mumbai Delhi
 
 # One platform, all five cities
-python run_pipeline.py --stage live --platform zepto --cities Bengaluru Chennai Hyderabad Mumbai Delhi
+python run_pipeline.py --stage live --research-use --platform zepto --cities Bengaluru Chennai Hyderabad Mumbai Delhi
 
 # Limit a city to one configured reference PIN and keyword
-python run_pipeline.py --stage live --platform blinkit --city Mumbai --pincode 400050 --keyword "liquid detergent"
+python run_pipeline.py --stage live --research-use --platform blinkit --city Mumbai --pincode 400050 --keyword "liquid detergent"
 ```
 
 `--platforms` is an alias for `--platform`; `--cities` is an alias for `--city`.
 Names are case-insensitive. Use `Hyderabad` as the city spelling; unknown or
 disabled cities cause an error instead of being silently skipped. Run
-`python run_pipeline.py --stage live --preflight --platform blinkit zepto --cities Bengaluru Chennai Hyderabad Mumbai Delhi`
+`python run_pipeline.py --stage live --preflight --research-use --platform blinkit zepto --cities Bengaluru Chennai Hyderabad Mumbai Delhi`
 to inspect targets and restrictions without making marketplace requests.
 
 These filters select collection targets only. Processing and reports include the
 full preserved dataset, and the dashboard provides filters for viewing subsets.
-Collection still requires the authorisation and historical-block conditions
+Collection requires `--research-use` or written authorisation and respects historical-block conditions
 above; a selected target may be unavailable or blocked, and its data is never
 invented.
 
@@ -124,7 +128,7 @@ python -m playwright install chromium
 # Preflight diagnostic (Chromium about:blank launch, auth check, pending PINs, historical block status):
 python run_pipeline.py --stage collect --preflight --platform blinkit
 
-# Explicit live opt-in (runs offline fallback cleanly unless written authorisation & renewed access are established):
+# Explicit live opt-in (runs offline fallback cleanly unless a collection basis and renewed access are established):
 python run_pipeline.py --stage all --collect-if-authorized
 ```
 
@@ -136,7 +140,7 @@ See [Blinkit Collection Runbook](docs/BLINKIT_COLLECTION_RUNBOOK.md) for the ful
 # Run full offline pipeline (Workflow A with raw JSONs, or Workflow B from committed raw_listings.csv)
 python run_pipeline.py --stage all
 
-# Individual stages (--stage parse requires saved JSON files; --stage collect requires written authorisation)
+# Individual stages (--stage parse requires saved JSON files; --stage collect requires --research-use or written authorisation)
 python run_pipeline.py --stage process
 python run_pipeline.py --stage analyse
 python run_pipeline.py --stage report
@@ -186,7 +190,7 @@ Assignment documentation with implementation screenshots is stored in `EQREV_Ass
 - **Uneven platform coverage:** Zepto observations cover five requested cities; Blinkit also includes four partial, user-mapped manual captures with unverified PINs (`560038` was interrupted by HTTP 429).
 - **Pending UI & location verification:** All `659` processed rows remain `location_verification_status='unverified'` and `rank_verification_status='pending'` (`0` eligible matched cross-platform SKU comparisons).
 - **Incomplete metadata & units:** Rows without an ad marker have `sponsored_status='unknown'` (not counted as organic), and `26` ambiguous `'X or Y'` pack strings keep unit pricing `NaN`.
-- **Source-data rights:** Live collection stays off during normal `--stage all` runs (`--stage collect` raises `PermissionError` without verifiable written authorisation, and `--stage all --collect-if-authorized` falls back cleanly to offline mode); inclusion of project CSVs in this repository for offline assignment reproducibility does not grant third-party platform redistribution rights.
+- **Source-data rights:** Live collection stays off during normal `--stage all` runs (`--stage collect` raises `PermissionError` without `--research-use` or configured written authorisation, and `--stage all --collect-if-authorized` falls back cleanly to offline mode); inclusion of project CSVs in this repository for offline assignment reproducibility does not grant third-party platform redistribution rights.
 
 ### Offline Blinkit captures imported 2026-11-29
 

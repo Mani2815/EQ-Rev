@@ -86,16 +86,20 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Explicit opt-in for '--stage all': run live Playwright collection only when "
-            "verifiable written platform authorisation is configured; otherwise report "
+            "written authorisation or --research-use is provided; otherwise report "
             "the restriction and run the offline pipeline."
         ),
+    )
+    parser.add_argument(
+        "--research-use", action="store_true",
+        help="Accept responsibility for low-volume research-use collection; does not assert platform permission or bypass blocks.",
     )
     parser.add_argument(
         "--preflight",
         action="store_true",
         help=(
             "Run collection preflight diagnostic (Playwright/Chromium about:blank check, "
-            "written authorisation status, pending locations, and historical block status) "
+            "collection basis, pending locations, and historical block status) "
             "without initiating external marketplace requests."
         ),
     )
@@ -112,7 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def has_platform_authorisation(settings: dict[str, Any], project_root: Path | None = None) -> bool:
-    """Return True only when verifiable written platform authorisation is configured."""
+    """Return True when a collection basis has been explicitly configured."""
     ok, _ = evaluate_platform_authorisation(settings, project_root=project_root)
     return ok
 
@@ -266,6 +270,12 @@ def format_pipeline_summary(summary: dict[str, Any]) -> str:
     )
 
 
+def args_research_use(settings: dict[str, Any], project_root: Path) -> bool:
+    """Identify a self-attested basis without calling it platform permission."""
+    from utils.config import effective_collection_config
+    return effective_collection_config(settings, project_root).get("research_use_accepted") is True
+
+
 def run_stage(
     stage: str,
     settings: dict[str, Any],
@@ -303,7 +313,7 @@ def run_stage(
     if stage == "live":
         authorized, reason = evaluate_platform_authorisation(settings, project_root=project_root)
         if not authorized:
-            raise PermissionError(f"Live extraction requires written platform authorisation ({reason}).")
+            raise PermissionError(f"Live extraction requires written platform authorisation or --research-use ({reason}).")
         summary = run_stage(
             "all", settings, project_root, platform_filter=platform_filter,
             pincode_filter=pincode_filter, keyword_filter=keyword_filter,
@@ -318,7 +328,7 @@ def run_stage(
         authorized, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
         if not authorized:
             raise PermissionError(
-                f"Live collection is disabled; obtain written platform authorisation and configure "
+                f"Live collection is disabled; configure written platform authorisation or use --research-use, then configure "
                 f"an approved collection workflow ({auth_reason}; or use offline saved-response imports via etl.import_saved)."
             )
         from collectors.run_collect import run_collection
@@ -381,7 +391,7 @@ def run_stage(
                 from collectors.run_collect import evaluate_active_platform_blocks, run_collection
 
                 logger.info(
-                    "Written authorisation verified (ref=%s); running authorised collection.",
+                    "Collection basis: %s; running live collection.",
                     auth_reason,
                 )
                 log_csv_path = resolve_path(paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"), project_root)
@@ -403,7 +413,7 @@ def run_stage(
                     resume_after_access_renewal=resume_after_access_renewal,
                 )
                 if collect_results:
-                    collection_mode = "Authorised Live"
+                    collection_mode = "Research-use Live (self-attested)" if args_research_use(settings, project_root) else "Authorised Live"
                     new_capture_files = sum(r.raw_json_files_count for r in collect_results)
                     had_non_success_collection = bool(blocked_reasons) or any(r.status in {"blocked", "partial", "failed"} for r in collect_results)
                     if blocked_reasons:
@@ -434,7 +444,7 @@ def run_stage(
                             restriction_note,
                         )
                     else:
-                        collection_mode = "Authorised Live"
+                        collection_mode = "Research-use Live (self-attested)" if args_research_use(settings, project_root) else "Authorised Live"
 
         json_files = sorted(raw_json_root.rglob("*.json")) if raw_json_root.exists() else []
 
@@ -501,12 +511,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     project_root = get_project_root()
     settings = load_settings(args.config)
+    if args.research_use:
+        settings.setdefault("collection", {})["research_use_accepted"] = True
     setup_logging_from_settings(
         settings=settings,
         project_root=project_root,
         level_override=args.log_level,
     )
     logger = get_logger("cli")
+    if args.research_use:
+        logger.info("Research-use responsibility accepted by operator; platform permission is not verified. Historical blocks remain active.")
 
     try:
         summary = run_stage(

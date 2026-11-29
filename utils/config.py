@@ -140,8 +140,10 @@ def evaluate_platform_authorisation(
     settings: dict[str, Any],
     project_root: Path | None = None,
 ) -> tuple[bool, str]:
-    """Verify explicit written platform authorisation without accepting flag-only, email-only, or placeholder credentials."""
+    """Accept explicit research-use responsibility or validate written authorization metadata."""
     coll_cfg = effective_collection_config(settings, project_root=project_root)
+    if coll_cfg.get("research_use_accepted") is True:
+        return True, "research-use self-attested; platform permission not verified"
     if coll_cfg.get("written_authorisation_confirmed") is not True:
         return (
             False,
