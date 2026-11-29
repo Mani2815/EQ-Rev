@@ -7,6 +7,7 @@ from typing import Any
 
 import pandas as pd
 
+from etl.blinkit_exports import export_blinkit_city_csvs, write_blinkit_manual_import_audit
 from etl.brands import normalize_brands
 from etl.clean import clean_listings
 from etl.pack_size import apply_pack_size
@@ -38,6 +39,12 @@ def run_process(settings: dict[str, Any], project_root: Path) -> pd.DataFrame:
         raise ValueError(f"Raw listings CSV is empty: {raw_csv}")
 
     df = clean_listings(df_raw, project_root=project_root)
+    import_audit = project_root / "data/manual_imports/blinkit/import_timestamps.csv"
+    if import_audit.exists():
+        imported = pd.read_csv(import_audit, dtype=str).drop_duplicates("raw_json_file")
+        df = df.merge(imported[["raw_json_file", "import_timestamp_utc"]], on="raw_json_file", how="left")
+    else:
+        df["import_timestamp_utc"] = ""
     # Collection status comes from the execution log, not an assumption based on
     # how many rows happened to parse.  Blocked sessions with preserved rows stay
     # partial; only logged success is a complete ranking session.
@@ -71,4 +78,15 @@ def run_process(settings: dict[str, Any], project_root: Path) -> pd.DataFrame:
         project_root=project_root,
         dq_csv_path=dq_csv,
     )
+    dq = pd.read_csv(dq_csv)
+    statuses = dq["status"].value_counts()
+    dq_doc = project_root / "docs/dq_report.md"
+    dq_doc.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["# Data Quality Report", "", f"Raw observations: {len(df_raw)}. Clean observations: {len(df_clean)}.", "", f"**{len(dq)} checks total** — " + ", ".join(f"**{statuses.get(status, 0)} {status}**" for status in ("PASS", "WARN", "FAIL", "INFO")), "", "| Check | Status | Details |", "|---|---|---|"]
+    for _, row in dq.iterrows():
+        lines.append(f"| {row.check_name} | {row.status} | {str(row.details).replace(chr(124), chr(47))} |")
+    lines.extend(["", "Manual locations and UI ranks remain unverified; captures with unknown source timestamps and partial pagination are not complete searches."])
+    dq_doc.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    export_blinkit_city_csvs(df_clean, project_root, output_dir=clean_csv.parent / "blinkit")
+    write_blinkit_manual_import_audit(project_root)
     return df_clean

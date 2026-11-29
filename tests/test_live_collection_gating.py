@@ -29,13 +29,42 @@ from utils.config import load_settings
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _setup_minimal_offline_workspace(tmp_path: Path) -> Path:
+def _write_nov26_baseline_log(log_path: Path) -> None:
+    """Seed deterministic Nov 26 collection log (560034 success, 560038 /v5/carts 429, 10 Zepto success)."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(
+        "\n".join(
+            [
+                "platform,city,pincode,area,keyword,scrape_ts,status,raw_json_files_count,items_captured,error_message,raw_json_dir",
+                "blinkit,Bengaluru,560034,Koramangala,liquid detergent,2026-11-26T15:15:25Z,success,3,36,,data/raw_json/blinkit/Bengaluru/560034/liquid_detergent",
+                "zepto,Bengaluru,560034,Koramangala,liquid detergent,2026-11-26T15:16:01Z,success,2,57,,data/raw_json/zepto/Bengaluru/560034/liquid_detergent",
+                "blinkit,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:16:55Z,blocked,2,24,HTTP 429 received from https://blinkit.com/v5/carts,data/raw_json/blinkit/Bengaluru/560038/liquid_detergent",
+                "zepto,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:19:07Z,success,2,57,,data/raw_json/zepto/Bengaluru/560038/liquid_detergent",
+                "zepto,Chennai,600017,T Nagar,liquid detergent,2026-11-26T15:19:42Z,success,2,60,,data/raw_json/zepto/Chennai/600017/liquid_detergent",
+                "zepto,Chennai,600040,Anna Nagar,liquid detergent,2026-11-26T15:20:14Z,success,2,60,,data/raw_json/zepto/Chennai/600040/liquid_detergent",
+                "zepto,Mumbai,400050,Bandra West,liquid detergent,2026-11-26T15:20:47Z,success,2,60,,data/raw_json/zepto/Mumbai/400050/liquid_detergent",
+                "zepto,Mumbai,400076,Powai,liquid detergent,2026-11-26T15:21:23Z,success,2,60,,data/raw_json/zepto/Mumbai/400076/liquid_detergent",
+                "zepto,Hyderabad,500081,Madhapur,liquid detergent,2026-11-26T15:21:59Z,success,2,60,,data/raw_json/zepto/Hyderabad/500081/liquid_detergent",
+                "zepto,Hyderabad,500034,Banjara Hills,liquid detergent,2026-11-26T15:22:30Z,success,2,60,,data/raw_json/zepto/Hyderabad/500034/liquid_detergent",
+                "zepto,Delhi,110001,Connaught Place,liquid detergent,2026-11-26T15:23:03Z,success,2,60,,data/raw_json/zepto/Delhi/110001/liquid_detergent",
+                "zepto,Delhi,110016,Hauz Khas,liquid detergent,2026-11-26T15:23:35Z,success,2,42,,data/raw_json/zepto/Delhi/110016/liquid_detergent",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def _setup_minimal_offline_workspace(tmp_path: Path, baseline_log: bool = True) -> Path:
     for folder in ("config", "data/raw", "data/raw_json", "data/processed"):
         (tmp_path / folder).mkdir(parents=True, exist_ok=True)
     for cfg in ("settings.yaml", "brand_map.yaml", "keywords.yaml", "locations.yaml"):
         shutil.copy2(ROOT / "config" / cfg, tmp_path / "config" / cfg)
     shutil.copy2(ROOT / "data/raw/raw_listings.csv", tmp_path / "data/raw/raw_listings.csv")
-    shutil.copy2(ROOT / "data/processed/collection_log.csv", tmp_path / "data/processed/collection_log.csv")
+    if baseline_log:
+        _write_nov26_baseline_log(tmp_path / "data/processed/collection_log.csv")
+    else:
+        shutil.copy2(ROOT / "data/processed/collection_log.csv", tmp_path / "data/processed/collection_log.csv")
     return tmp_path
 
 
@@ -49,11 +78,27 @@ def test_flag_alone_and_placeholder_refs_are_rejected_without_launching_playwrig
     ok, reason = evaluate_platform_authorisation(flag_only, project_root=ws)
     assert ok is False and "placeholder" in reason.lower()
 
-    for bad_ref in ("", "TBD", "PLACEHOLDER", "test", "none", "xx"):
+    for bad_ref in (
+        "",
+        "TBD",
+        "PLACEHOLDER",
+        "test",
+        "none",
+        "xx",
+        "demo@example.invalid",
+        "developer@example.com",
+        "mailto:user@domain.org",
+    ):
         bad = json.loads(json.dumps(base_settings))
         bad["collection"]["written_authorisation_confirmed"] = True
         bad["collection"]["written_authorisation_ref"] = bad_ref
         assert has_platform_authorisation(bad, project_root=ws) is False
+
+    email_only = json.loads(json.dumps(base_settings))
+    email_only["collection"]["written_authorisation_confirmed"] = True
+    email_only["collection"]["written_authorisation_ref"] = "demo@example.invalid"
+    ok_email, reason_email = evaluate_platform_authorisation(email_only, project_root=ws)
+    assert ok_email is False and "email address" in reason_email.lower()
 
     missing_file = json.loads(json.dumps(base_settings))
     missing_file["collection"]["written_authorisation_confirmed"] = True
@@ -100,8 +145,8 @@ def test_all_stage_default_never_triggers_live_collection_even_when_authorized(m
     assert summary is not None
     assert summary["collection_mode"] == "Offline"
     assert summary["source"] == "Raw CSV"
-    assert summary["raw_observations"] == 636
-    assert summary["clean_observations"] == 613
+    assert summary["raw_observations"] == 684
+    assert summary["clean_observations"] == 659
     assert summary["analytics_tables"] == 46
     assert summary["execution_status"] == "SUCCESS"
 
@@ -129,8 +174,8 @@ def test_all_stage_collect_if_authorized_falls_back_to_offline_when_unauthorized
     assert any("Blinkit uncollected:" in g for g in summary["collection_gaps"])
     rendered = format_pipeline_summary(summary)
     assert "EQ-REV PIPELINE SUMMARY" in rendered
-    assert "Raw observations: 636" in rendered
-    assert "Clean observations: 613" in rendered
+    assert "Raw observations: 684" in rendered
+    assert "Clean observations: 659" in rendered
 
 
 def test_authorised_live_fixture_stage_all_preserves_existing_and_populates_sidecars(tmp_path: Path) -> None:
@@ -295,7 +340,7 @@ def test_duplicate_response_deduplication_and_product_counting(tmp_path: Path) -
     assert len(bodies) == 1
 
 
-def test_cli_stage_all_prints_execution_summary(tmp_path: Path) -> None:
+def test_cli_stage_all_prints_execution_summary(monkeypatch, tmp_path: Path, capsys) -> None:
     raw_path = ROOT / "data/raw/raw_listings.csv"
     before_sha = hashlib.sha256(raw_path.read_bytes()).hexdigest()
 
@@ -309,32 +354,32 @@ def test_cli_stage_all_prints_execution_summary(tmp_path: Path) -> None:
     assert proc.returncode == 0
     assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == before_sha
     assert "EQ-REV PIPELINE SUMMARY" in proc.stdout
-    assert "Raw observations: 636" in proc.stdout
-    assert "Clean observations: 613" in proc.stdout
+    assert "Raw observations: 684" in proc.stdout
+    assert "Clean observations: 659" in proc.stdout
     assert "Analytics tables: 46" in proc.stdout
     assert "Excel report: Generated" in proc.stdout
     assert "Word report: Generated" in proc.stdout
     assert "Execution status: SUCCESS" in proc.stdout
 
-    proc_auth = subprocess.run(
-        [sys.executable, str(ROOT / "run_pipeline.py"), "--stage", "all", "--collect-if-authorized"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc_auth.returncode == 0
-    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == before_sha
-    assert "EQ-REV PIPELINE SUMMARY" in proc_auth.stdout
-    assert "Collection mode: Offline (collection restricted)" in proc_auth.stdout
-    assert "Execution status: PARTIAL" in proc_auth.stdout
+    # Test --collect-if-authorized CLI summary in an isolated workspace so tests never hit live Blinkit
+    import run_pipeline as cli_mod
+
+    ws = _setup_minimal_offline_workspace(tmp_path)
+    monkeypatch.setattr("utils.config.get_project_root", lambda: ws)
+    rc = cli_mod.main(["--stage", "all", "--collect-if-authorized"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "EQ-REV PIPELINE SUMMARY" in captured.out
+    assert "Collection mode: Offline (collection restricted)" in captured.out
+    assert "Execution status: PARTIAL" in captured.out
 
 
-def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_block() -> None:
-    settings = load_settings(ROOT / "config/settings.yaml")
+def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_block(tmp_path: Path) -> None:
+    ws = _setup_minimal_offline_workspace(tmp_path)
+    settings = load_settings(ws / "config/settings.yaml")
     diag = inspect_collection_preflight(
         settings=settings,
-        project_root=ROOT,
+        project_root=ws,
         platforms_filter=["blinkit"],
         check_browser=True,
     )
@@ -350,6 +395,7 @@ def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_b
     hist = diag["historical_blocks"][0]
     assert hist["pincode"] == "560038" and "429" in hist["error_message"]
     assert hist["category"] == "unrelated_endpoint_rate_limit"
+    assert hist["endpoint_kind"] == "cart_api"
     assert hist["scope"] == "endpoint_session"
     assert "/v5/carts" in hist["endpoint"]
 
@@ -360,6 +406,7 @@ def test_preflight_diagnostic_reports_playwright_auth_pending_pins_and_http429_b
     assert "Skipped historical blocked targets (1): blinkit: Bengaluru 560038" in text
     assert "No active platform-wide block" in text
     assert "unrelated_endpoint_rate_limit" in text
+    assert "endpoint_kind=cart_api" in text
 
     proc = subprocess.run(
         [sys.executable, str(ROOT / "run_pipeline.py"), "--stage", "collect", "--preflight", "--platform", "blinkit"],
@@ -481,7 +528,7 @@ def test_historical_429_block_preserved_and_resumption_requires_explicit_renewal
     assert summary_resumed["execution_status"] == "SUCCESS"
     # Existing 636 observations preserved alongside 22 newly captured Chennai rows, and all historical blocked rows kept
     raw_df = pd.read_csv(ws / "data/raw/raw_listings.csv", dtype={"pincode": str, "product_id": str})
-    assert len(raw_df) == 636 + 22
+    assert len(raw_df) == 684 + 22
     updated_log = (ws / "data/processed/collection_log.csv").read_text(encoding="utf-8")
     assert "blinkit,Bengaluru,560038,Indiranagar,liquid detergent,2026-11-26T15:16:55Z,blocked" in updated_log
     assert "blinkit,Chennai,600017,T Nagar,liquid detergent" in updated_log
@@ -563,3 +610,113 @@ def test_location_parsing_and_browser_errors_do_not_block_unrelated_locations(mo
         ("110016", "success", ""),
     ]
     assert load_blocked_platforms(tmp_path / "data/processed/collection_log.csv") == set()
+
+
+def test_cart_api_429_enforces_server_retry_after_and_keeps_unrelated_pins_pending_when_absent(tmp_path: Path) -> None:
+    pytest.importorskip("playwright.sync_api")
+    from datetime import datetime, timezone
+
+    ws = _setup_minimal_offline_workspace(tmp_path)
+    (ws / "config/authorisation.local.yaml").write_text(
+        "collection:\n"
+        "  written_authorisation_confirmed: true\n"
+        "  written_authorisation_ref: BLINKIT-PERM-2026-88\n",
+        encoding="utf-8",
+    )
+    settings = load_settings(ws / "config/settings.yaml")
+    coll_cfg = settings["collection"]
+    assert coll_cfg["delay_min_seconds"] == 10
+    assert coll_cfg["delay_max_seconds"] == 20
+    assert coll_cfg["max_retries"] == 0
+    assert coll_cfg["retry_backoff_seconds"] == 30
+    assert coll_cfg["target_results_per_search"] == 30
+    assert coll_cfg["max_scrolls"] == 2
+    assert coll_cfg["headed"] is True
+    assert coll_cfg["timeout_ms"] == 30000
+    assert coll_cfg["abort_status_codes"] == [403, 429]
+
+    # Case 1: /v5/carts 429 WITHOUT Retry-After does NOT invent a synthetic cooldown or mark Search API blocked.
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with (ws / "data/processed/collection_log.csv").open("a", newline="", encoding="utf-8") as fh:
+        fh.write(
+            f"blinkit,Mumbai,400076,Powai,liquid detergent,{now_iso},blocked,0,0,"
+            "HTTP 429 received from cart API https://blinkit.com/v5/carts [endpoint_kind=cart_api] [status=429] [retry-after=none],"
+            "data/raw_json/blinkit/Mumbai/400076/liquid_detergent\n"
+        )
+
+    diag_no_retry_after = inspect_collection_preflight(
+        settings=settings,
+        project_root=ws,
+        platforms_filter=["blinkit"],
+        city_filter=["Mumbai"],
+        resume_after_access_renewal=False,
+    )
+    assert diag_no_retry_after["block_status"]["blinkit"]["blocked"] is False
+    assert {r["pincode"] for r in diag_no_retry_after["pending_targets"]} == {"400050"}
+    assert {r["pincode"] for r in diag_no_retry_after["skipped_blocked_targets"]} == {"400076"}
+
+    # Case 2: When server DOES supply Retry-After, Blinkit stays blocked strictly for that server cooldown window.
+    with (ws / "data/processed/collection_log.csv").open("a", newline="", encoding="utf-8") as fh:
+        fh.write(
+            f"blinkit,Chennai,600017,T Nagar,liquid detergent,{now_iso},blocked,0,0,"
+            "HTTP 429 received from cart API https://blinkit.com/v5/carts [endpoint_kind=cart_api] [status=429] [retry-after=120s],"
+            "data/raw_json/blinkit/Chennai/600017/liquid_detergent\n"
+        )
+
+    diag_active = inspect_collection_preflight(
+        settings=settings,
+        project_root=ws,
+        platforms_filter=["blinkit"],
+        city_filter=["Chennai"],
+        pincode_filter="600017",
+        force=True,
+        resume_after_access_renewal=True,
+    )
+    assert diag_active["block_status"]["blinkit"]["blocked"] is True
+    assert diag_active["ready_for_live_collection"] is False
+    assert "Retry-After cooldown" in diag_active["block_status"]["blinkit"]["reason"]
+
+    # Backdate the logged cart 429 block so its explicit 120s Retry-After has elapsed, without renewal
+    old_ts = "2026-11-28T00:00:00Z"
+    _write_nov26_baseline_log(ws / "data/processed/collection_log.csv")
+    with (ws / "data/processed/collection_log.csv").open("a", newline="", encoding="utf-8") as fh:
+        fh.write(
+            f"blinkit,Chennai,600017,T Nagar,liquid detergent,{old_ts},blocked,0,0,"
+            "HTTP 429 received from cart API https://blinkit.com/v5/carts [endpoint_kind=cart_api] [status=429] [retry-after=120s],"
+            "data/raw_json/blinkit/Chennai/600017/liquid_detergent\n"
+        )
+
+    # Without renewal, forced pilot on 600017 is refused while unrelated Chennai 600040 stays pending
+    diag_no_renewal = inspect_collection_preflight(
+        settings=settings,
+        project_root=ws,
+        platforms_filter=["blinkit"],
+        city_filter=["Chennai"],
+        pincode_filter="600017",
+        force=True,
+        resume_after_access_renewal=False,
+    )
+    assert diag_no_renewal["block_status"]["blinkit"]["blocked"] is False
+    assert diag_no_renewal["ready_for_live_collection"] is False
+    assert any("renewed_access_confirmed=true" in r for r in diag_no_renewal["blocking_reasons"])
+
+    # Once access restoration is confirmed + --resume-after-access-renewal, zero-capture Chennai 600017 resumes cleanly
+    # while captured partial Bengaluru 560038 (items_captured=24) remains skipped and preserved.
+    (ws / "config/authorisation.local.yaml").write_text(
+        "collection:\n"
+        "  written_authorisation_confirmed: true\n"
+        "  written_authorisation_ref: BLINKIT-PERM-2026-88\n"
+        "  renewed_access_confirmed: true\n"
+        "  renewed_access_ref: BLINKIT-CART-RESTORED-2026\n",
+        encoding="utf-8",
+    )
+    diag_restored = inspect_collection_preflight(
+        settings=settings,
+        project_root=ws,
+        platforms_filter=["blinkit"],
+        city_filter=["Bengaluru", "Chennai"],
+        resume_after_access_renewal=True,
+    )
+    assert diag_restored["ready_for_live_collection"] is True
+    assert {r["pincode"] for r in diag_restored["pending_targets"]} == {"600017", "600040"}
+    assert {r["pincode"] for r in diag_restored["skipped_blocked_targets"]} == {"560038"}

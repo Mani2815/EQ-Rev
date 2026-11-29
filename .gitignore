@@ -26,6 +26,15 @@ logs/*.log.*
 data/raw_json/*
 !data/raw_json/.gitkeep
 data/imports/
+EQREV_Blinkit_Manual_Captures_Staging/
+data/manual_imports/*
+!data/manual_imports/blinkit/
+data/manual_imports/blinkit/*
+!data/manual_imports/blinkit/import_audit.csv
+!data/manual_imports/blinkit/import_timestamps.csv
+!data/manual_imports/blinkit/manifests/
+data/manual_imports/blinkit/manifests/*
+!data/manual_imports/blinkit/manifests/.gitkeep
 data/verification/
 logs/screenshots/
 *.har
@@ -41,6 +50,10 @@ data/processed/*
 !data/processed/listings_clean.csv
 !data/processed/dq_report.csv
 !data/processed/collection_log.csv
+!data/processed/blinkit/
+data/processed/blinkit/*
+!data/processed/blinkit/.gitkeep
+!data/processed/blinkit/*.csv
 !data/processed/analytics/
 data/processed/analytics/*
 !data/processed/analytics/*.csv

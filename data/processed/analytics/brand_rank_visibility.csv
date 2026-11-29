@@ -1,20 +1,20 @@
 platform,keyword,brand,observed_ranked_placements,observed_top3,observed_top5,observed_top10,candidate_average_rank,candidate_median_rank,candidate_best_rank,verified_rank_count,verified_average_rank,verified_median_rank,verified_best_rank,eligible_sessions_top3,sessions_with_brand_top3,visibility_top3_pct,eligible_sessions_top5,sessions_with_brand_top5,visibility_top5_pct,eligible_sessions_top10,sessions_with_brand_top10,visibility_top10_pct,verification_status
-blinkit,liquid detergent,Ariel,2,0,0,0,32.5,32.5,30,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,Beco,6,0,0,2,20.0,17.0,8,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Ariel,11,0,0,0,20.545454545454547,21.0,13,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Beco,14,0,0,2,19.928571428571427,19.0,8,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 blinkit,liquid detergent,Born Good,1,0,0,0,21.0,21.0,21,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 blinkit,liquid detergent,Ghadi,3,0,0,2,12.666666666666666,7.0,6,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,Godrej Ezee,1,0,0,0,13.0,13.0,13,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,Godrej Fab,4,2,2,3,6.25,6.0,2,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,Godrej Genteel,2,0,0,0,25.5,25.5,24,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Godrej Ezee,4,0,0,0,19.75,21.0,13,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Godrej Fab,5,2,2,3,7.8,10.0,2,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Godrej Genteel,5,0,0,0,21.2,22.0,15,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 blinkit,liquid detergent,IFB Essentials,1,0,0,0,34.0,34.0,34,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 blinkit,liquid detergent,Koparo Clean,4,0,0,0,23.75,24.0,16,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,More Light,4,0,2,4,5.25,5.0,4,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,Rin,4,2,2,4,6.0,6.0,3,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,More Light,7,0,2,4,10.285714285714286,7.0,4,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Rin,7,2,2,4,13.0,9.0,3,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 blinkit,liquid detergent,SaveMore,1,0,0,0,26.0,26.0,26,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,Surf Excel,12,2,4,4,11.75,12.0,1,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Surf Excel,27,2,4,4,14.814814814814815,15.0,1,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 blinkit,liquid detergent,Tide,3,0,0,0,19.0,19.0,16,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 blinkit,liquid detergent,Ujala,1,0,0,0,29.0,29.0,29,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
-blinkit,liquid detergent,Wipro Safewash,3,0,0,0,26.0,23.0,22,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
+blinkit,liquid detergent,Wipro Safewash,4,0,0,0,23.0,22.5,14,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 zepto,liquid detergent,Ariel,109,0,0,4,35.22018348623853,36.0,7,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 zepto,liquid detergent,Beco,56,0,2,7,30.285714285714285,27.0,5,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions
 zepto,liquid detergent,Ghadi,22,4,4,8,22.636363636363637,24.5,2,0,,,,0,,,0,,,0,,,Provisional; no eligible sessions

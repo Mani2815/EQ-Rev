@@ -1,17 +1,17 @@
 platform,brand,unique_skus,total_listings,in_stock_listings,oos_listings,pack_sizes_count,variants_count,is_private_label,in_stock_pct
-blinkit,Surf Excel,6,12,12,0,4,3,False,100.0
-blinkit,Beco,4,6,6,0,3,3,False,100.0
+blinkit,Surf Excel,11,27,27,0,6,3,False,100.0
+blinkit,Ariel,5,11,11,0,3,2,False,100.0
+blinkit,Beco,4,14,14,0,3,3,False,100.0
+blinkit,Rin,3,7,7,0,3,1,False,100.0
+blinkit,Godrej Fab,3,5,5,0,3,2,False,100.0
+blinkit,Godrej Ezee,3,4,4,0,3,1,False,100.0
 blinkit,Koparo Clean,3,4,4,0,3,1,False,100.0
-blinkit,Godrej Fab,2,4,4,0,2,1,False,100.0
-blinkit,More Light,2,4,4,0,2,1,False,100.0
-blinkit,Rin,2,4,4,0,2,1,False,100.0
+blinkit,More Light,2,7,7,0,2,1,False,100.0
+blinkit,Wipro Safewash,2,4,4,0,1,2,False,100.0
 blinkit,Ghadi,2,3,3,0,2,1,False,100.0
 blinkit,Tide,2,3,3,0,2,1,False,100.0
-blinkit,Wipro Safewash,2,3,3,0,1,2,False,100.0
-blinkit,Ariel,2,2,2,0,2,2,False,100.0
-blinkit,Godrej Genteel,1,2,2,0,1,1,False,100.0
+blinkit,Godrej Genteel,1,5,5,0,1,1,False,100.0
 blinkit,Born Good,1,1,1,0,1,1,False,100.0
-blinkit,Godrej Ezee,1,1,1,0,1,1,False,100.0
 blinkit,IFB Essentials,1,1,1,0,1,1,False,100.0
 blinkit,SaveMore,1,1,1,0,1,1,False,100.0
 blinkit,Ujala,1,1,1,0,1,1,False,100.0

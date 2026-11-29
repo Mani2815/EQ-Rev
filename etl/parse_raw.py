@@ -40,6 +40,8 @@ TS_PREFIX_RE = re.compile(r"^(\d{8}T\d{6})(?:\d{6})?Z")
 
 def _parse_scrape_ts_from_filename(filename: str) -> str:
     """Convert filename timestamp prefix (YYYYMMDDTHHMMSS[ffffff]Z...) to ISO-8601 UTC."""
+    if filename.startswith("unknown_"):
+        return ""
     match = TS_PREFIX_RE.match(filename)
     if not match:
         raise ValueError(f"Unrecognized raw JSON timestamp filename format: {filename!r}")

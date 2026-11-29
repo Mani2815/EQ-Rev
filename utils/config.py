@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any
 
 try:
@@ -102,10 +103,24 @@ _PLACEHOLDER_AUTH_TOKENS = frozenset(
 )
 
 
+_EMAIL_ADDRESS_RE = re.compile(
+    r"^(?:mailto:)?<?[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}>?$",
+    re.IGNORECASE,
+)
+
+
+def is_email_address(value: Any) -> bool:
+    """Return True when value looks like a bare email address rather than an approval reference."""
+    raw = str(value or "").strip()
+    return bool(raw and _EMAIL_ADDRESS_RE.fullmatch(raw))
+
+
 def is_valid_reference(value: Any) -> bool:
-    """Return True when value is a non-empty, non-placeholder written reference."""
+    """Return True when value is a non-empty, non-placeholder, non-email written reference."""
     ref = str(value or "").strip()
-    return len(ref) >= 4 and ref.casefold() not in _PLACEHOLDER_AUTH_TOKENS
+    if len(ref) < 4 or ref.casefold() in _PLACEHOLDER_AUTH_TOKENS or is_email_address(ref):
+        return False
+    return True
 
 
 def effective_collection_config(settings: dict[str, Any], project_root: Path | None = None) -> dict[str, Any]:
@@ -125,7 +140,7 @@ def evaluate_platform_authorisation(
     settings: dict[str, Any],
     project_root: Path | None = None,
 ) -> tuple[bool, str]:
-    """Verify explicit written platform authorisation without accepting flag-only or placeholder credentials."""
+    """Verify explicit written platform authorisation without accepting flag-only, email-only, or placeholder credentials."""
     coll_cfg = effective_collection_config(settings, project_root=project_root)
     if coll_cfg.get("written_authorisation_confirmed") is not True:
         return (
@@ -134,6 +149,11 @@ def evaluate_platform_authorisation(
         )
 
     ref = str(coll_cfg.get("written_authorisation_ref") or "").strip()
+    if is_email_address(ref):
+        return (
+            False,
+            "written_authorisation_ref cannot be an arbitrary email address; provide a formal written approval reference (and optional written_authorisation_file)",
+        )
     if not is_valid_reference(ref):
         return (
             False,

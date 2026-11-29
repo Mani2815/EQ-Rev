@@ -343,4 +343,4 @@ comparison(ctx)
     city_select.set_value("Chennai").run()
     city_table = next(t.value for t in app.dataframe if "collection_status" in t.value.columns)
     blinkit_row = city_table[city_table["platform"] == "blinkit"].iloc[0]
-    assert blinkit_row["observations"] == 0 and blinkit_row["collection_status"] == "Not collected"
+    assert blinkit_row["observations"] == 12 and blinkit_row["collection_status"] != "Not collected"

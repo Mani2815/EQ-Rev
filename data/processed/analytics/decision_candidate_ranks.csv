@@ -1,30 +1,37 @@
 platform,brand,rank_band,placements,status
-blinkit,Ariel,21+,2,Provisional
+blinkit,Ariel,11–20,5,Provisional
+blinkit,Ariel,21+,6,Provisional
 blinkit,Beco,4–10,2,Provisional
-blinkit,Beco,11–20,2,Provisional
-blinkit,Beco,21+,2,Provisional
+blinkit,Beco,11–20,7,Provisional
+blinkit,Beco,21+,5,Provisional
 blinkit,Born Good,21+,1,Provisional
 blinkit,Ghadi,4–10,2,Provisional
 blinkit,Ghadi,21+,1,Provisional
-blinkit,Godrej Ezee,11–20,1,Provisional
+blinkit,Godrej Ezee,11–20,2,Provisional
+blinkit,Godrej Ezee,21+,2,Provisional
 blinkit,Godrej Fab,1–3,2,Provisional
 blinkit,Godrej Fab,4–10,1,Provisional
-blinkit,Godrej Fab,11–20,1,Provisional
-blinkit,Godrej Genteel,21+,2,Provisional
+blinkit,Godrej Fab,11–20,2,Provisional
+blinkit,Godrej Genteel,11–20,2,Provisional
+blinkit,Godrej Genteel,21+,3,Provisional
 blinkit,IFB Essentials,21+,1,Provisional
 blinkit,Koparo Clean,11–20,2,Provisional
 blinkit,Koparo Clean,21+,2,Provisional
 blinkit,More Light,4–10,4,Provisional
+blinkit,More Light,11–20,3,Provisional
 blinkit,Rin,1–3,2,Provisional
 blinkit,Rin,4–10,2,Provisional
+blinkit,Rin,11–20,1,Provisional
+blinkit,Rin,21+,2,Provisional
 blinkit,SaveMore,21+,1,Provisional
 blinkit,Surf Excel,1–3,2,Provisional
 blinkit,Surf Excel,4–10,2,Provisional
-blinkit,Surf Excel,11–20,6,Provisional
-blinkit,Surf Excel,21+,2,Provisional
+blinkit,Surf Excel,11–20,19,Provisional
+blinkit,Surf Excel,21+,4,Provisional
 blinkit,Tide,11–20,2,Provisional
 blinkit,Tide,21+,1,Provisional
 blinkit,Ujala,21+,1,Provisional
+blinkit,Wipro Safewash,11–20,1,Provisional
 blinkit,Wipro Safewash,21+,3,Provisional
 zepto,Ariel,4–10,4,Provisional
 zepto,Ariel,11–20,19,Provisional

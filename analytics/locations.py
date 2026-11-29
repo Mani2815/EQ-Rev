@@ -17,8 +17,8 @@ def city_summary(df: pd.DataFrame) -> pd.DataFrame:
             pincodes_covered=("pincode", "nunique"),
             listings=("product_id", "count"),
             unique_skus=("product_id", "nunique"),
-            in_stock_listings=("in_stock", lambda s: int(s.sum())),
-            oos_listings=("in_stock", lambda s: int((~s).sum())),
+            in_stock_listings=("in_stock", lambda s: int(s.eq(True).sum())),
+            oos_listings=("in_stock", lambda s: int(s.eq(False).sum())),
             in_stock_pct=("in_stock", lambda s: round(float(s.mean()) * 100.0, 1)),
             stockout_pct=("in_stock", lambda s: round((1.0 - float(s.mean())) * 100.0, 1)),
             sponsored_pct=("is_sponsored", lambda s: round(float(s.mean()) * 100.0, 1)),
@@ -43,8 +43,8 @@ def pincode_summary(df: pd.DataFrame) -> pd.DataFrame:
         .agg(
             listings=("product_id", "count"),
             unique_skus=("product_id", "nunique"),
-            in_stock_listings=("in_stock", lambda s: int(s.sum())),
-            oos_listings=("in_stock", lambda s: int((~s).sum())),
+            in_stock_listings=("in_stock", lambda s: int(s.eq(True).sum())),
+            oos_listings=("in_stock", lambda s: int(s.eq(False).sum())),
             in_stock_pct=("in_stock", lambda s: round(float(s.mean()) * 100.0, 1)),
             stockout_pct=("in_stock", lambda s: round((1.0 - float(s.mean())) * 100.0, 1)),
             sponsored_pct=("is_sponsored", lambda s: round(float(s.mean()) * 100.0, 1)),
@@ -83,8 +83,8 @@ def location_price_variance(df: pd.DataFrame) -> pd.DataFrame:
             max_price=("price", "max"),
             avg_price=("price", "mean"),
             price_std=("price", "std"),
-            in_stock_locations=("in_stock", lambda s: int(s.sum())),
-            stockout_locations=("in_stock", lambda s: int((~s).sum())),
+            in_stock_locations=("in_stock", lambda s: int(s.eq(True).sum())),
+            stockout_locations=("in_stock", lambda s: int(s.eq(False).sum())),
         )
     )
     out = out[out["locations_count"] >= 2].copy()

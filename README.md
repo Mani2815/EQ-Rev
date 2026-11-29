@@ -7,7 +7,7 @@ Offline-first competitive intelligence, search-ranking analytics, and reporting 
 ## 1. Overview & Live Coverage
 
 - **Category:** Liquid laundry detergent (`liquid detergent`).
-- **Platforms & requested coverage:** **Zepto** across 5 requested cities (`Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`; 10 PINs; `561` clean rows) and **Blinkit** in `Bengaluru` (`560034` and `560038`; `52` clean rows; PIN `560038` encountered `HTTP 429`).
+- **Platforms & requested coverage:** **Zepto** across 5 requested cities (`Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`; 10 PINs; `561` clean rows) and **Blinkit** across five user-mapped cities (`98` clean rows; Bengaluru PIN `560038` encountered `HTTP 429`; four city captures are partial and unverified).
 - **Evidence-first safeguards:** Source ranks stay `pending` without UI verification, requested PINs remain `unverified` delivery locations, missing sponsorship metadata stays `unknown` (never assumed `organic`), and volume (`INR/L`) is never mixed with weight (`INR/kg`).
 
 ## 2. Architecture & One-Command Pipeline
@@ -22,6 +22,45 @@ Offline-first competitive intelligence, search-ranking analytics, and reporting 
    - Without valid written authorisation, live requests are skipped, the collection restriction is reported, and `--stage all --collect-if-authorized` continues offline from approved local data.
 
 Raw JSON payloads (`data/raw_json/`), unverified sidecars (`data/verification/`), local authorisation configs (`config/*.local.yaml`), secrets, and pre-built report binaries stay excluded from Git, while `data/raw/raw_listings.csv`, `data/processed/listings_clean.csv`, `dq_report.csv`, `collection_log.csv`, and all `46` CSVs in `data/processed/analytics/` are committed so Streamlit Cloud and clean clones work immediately offline.
+
+### Extraction-first run for an interviewer
+
+The explicit live command starts the existing Playwright collectors for enabled
+Blinkit and Zepto targets, then runs parse, cleaning and data-quality checks,
+analytics, and report generation. It refreshes eligible completed targets; it
+never clears a historical block. A blocked or failed collection, or a run that
+produces no new response files, is reported as partial and returns exit code 2.
+Existing observations are retained and deduplicated. This command does not
+silently describe an offline fallback as a successful extraction.
+
+A fresh checkout needs authorised access, local Python and a headed Chromium
+session. Place the following in the gitignored `config/authorisation.local.yaml`
+using a real permission reference; do not commit credentials or claim permission
+that you do not have:
+
+```yaml
+collection:
+  written_authorisation_confirmed: true
+  written_authorisation_ref: "YOUR-ACTUAL-PERMISSION-REFERENCE"
+```
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-collect.txt
+python -m playwright install chromium
+python run_pipeline.py --stage live
+streamlit run app/streamlit_app.py
+```
+
+Use `--platform`, `--city`, `--pincode`, and `--keyword` to scope a run, and
+`python run_pipeline.py --stage collect --preflight` to inspect eligibility.
+Historic 403/429 blocks are respected; resumption needs the configured access
+renewal, cooldown and explicit `--resume-after-access-renewal` flag. A reviewer
+without collection access can instead run `python run_pipeline.py --stage all`
+from the checked-in CSV and then launch the dashboard. Website structure,
+serviceability and access can change; successful live extraction is not assured.
+Streamlit Cloud uses saved CSVs, not a hosted Playwright browser.
 
 ## 3. Installation
 
@@ -83,7 +122,7 @@ streamlit run app/streamlit_app.py
 The app loads `data/processed/listings_clean.csv` automatically from the repository root using the white-and-orange theme (`.streamlit/config.toml`) across five pages:
 
 1. **Data Explorer** — filterable product table, raw/clean metrics, and CSV export.
-2. **Blinkit Analysis** — Bengaluru placements, sponsored markers, source ranks, and pricing distributions.
+2. **Blinkit Analysis** — city-wise placements, sponsored markers, source ranks, and pricing distributions.
 3. **Zepto Analysis** — five-city coverage, pack-normalised pricing (`INR/L` and `INR/kg`), and search rankings.
 4. **Comparison & BI** — commercial findings, decision questions, city coverage, and conservative match guards.
 5. **Reverse Engineering & Reports** — API mappings, DQ & collection logs, analytics CSV downloads, and in-memory Excel (`EQREV_Analysis.xlsx`) and Word (`EQREV_Business_Insights_Report.docx`) report generation.
@@ -92,12 +131,12 @@ The app loads `data/processed/listings_clean.csv` automatically from the reposit
 
 | Artifact | Verified Count | Location |
 |---|---:|---|
-| Raw observations | 636 | `data/raw/raw_listings.csv` |
-| Processed observations | 613 | `data/processed/listings_clean.csv` |
+| Raw observations | 684 | `data/raw/raw_listings.csv` |
+| Processed observations | 659 | `data/processed/listings_clean.csv` |
 | Canonical brands | 20 | `config/brand_map.yaml` |
 | Analytics CSV tables | 46 | `data/processed/analytics/*.csv` |
-| Data-quality checks | 32 (`22 PASS`, `4 WARN`, `0 FAIL`, `6 INFO` locally; `21 PASS`, `5 WARN` in clean clone) | `data/processed/dq_report.csv` |
-| Capture log entries | 12 (`11 success`, `1 blocked`) | `data/processed/collection_log.csv` |
+| Data-quality checks | 36 (`21 PASS`, `5 WARN`, `0 FAIL`, `10 INFO` locally) | `data/processed/dq_report.csv` |
+| Capture log entries | See the collection log for current statuses | `data/processed/collection_log.csv` |
 
 ## 7. Documentation
 
@@ -112,7 +151,25 @@ Assignment documentation with implementation screenshots is stored in `EQREV_Ass
 
 ## 8. Known Limitations
 
-- **Uneven platform coverage:** Zepto observations cover five requested cities; Blinkit observations cover Bengaluru only (`560038` was interrupted by HTTP 429).
-- **Pending UI & location verification:** All `613` processed rows remain `location_verification_status='unverified'` and `rank_verification_status='pending'` (`0` eligible matched cross-platform SKU comparisons).
-- **Incomplete metadata & units:** `602` rows have `sponsored_status='unknown'` (not counted as organic), and `26` ambiguous `'X or Y'` pack strings keep unit pricing `NaN`.
+- **Uneven platform coverage:** Zepto observations cover five requested cities; Blinkit also includes four partial, user-mapped manual captures with unverified PINs (`560038` was interrupted by HTTP 429).
+- **Pending UI & location verification:** All `659` processed rows remain `location_verification_status='unverified'` and `rank_verification_status='pending'` (`0` eligible matched cross-platform SKU comparisons).
+- **Incomplete metadata & units:** Rows without an ad marker have `sponsored_status='unknown'` (not counted as organic), and `26` ambiguous `'X or Y'` pack strings keep unit pricing `NaN`.
 - **Source-data rights:** Live collection stays off during normal `--stage all` runs (`--stage collect` raises `PermissionError` without verifiable written authorisation, and `--stage all --collect-if-authorized` falls back cleanly to offline mode); inclusion of project CSVs in this repository for offline assignment reproducibility does not grant third-party platform redistribution rights.
+
+### Offline Blinkit captures imported 2026-11-29
+
+Four user-supplied Blinkit search-response files were imported offline: Chennai
+(600017), Mumbai (400050), Hyderabad (500034), and Delhi (110001). These are
+user-supplied city mappings and reference PINs, not independently verified
+delivery addresses. The captures have unknown source timestamps; their separate
+import times and SHA-256 hashes are recorded in
+`data/manual_imports/blinkit/import_timestamps.csv`. Source positions 13–24
+are reported by the responses and have not been verified against the UI; all
+four responses are partial and advertise further pagination.
+
+The current data contains 684 raw observations and 659 clean observations:
+98 Blinkit and 561 Zepto. The four files added 48 raw observations, of which
+46 remain after the existing relevance rules. See
+`data/manual_imports/blinkit/import_audit.csv` for per-file provenance and
+`data/processed/dq_report.csv` for current quality checks. Counts describe
+observations, not complete marketplace inventory or confirmed search rankings.

@@ -1,24 +1,27 @@
 platform,brand,sponsored_status,placements
-blinkit,Ariel,unknown,2
-blinkit,Beco,unknown,6
+blinkit,Ariel,sponsored,7
+blinkit,Ariel,unknown,4
+blinkit,Beco,sponsored,1
+blinkit,Beco,unknown,13
 blinkit,Born Good,sponsored,1
 blinkit,Ghadi,sponsored,1
 blinkit,Ghadi,unknown,2
 blinkit,Godrej Ezee,sponsored,1
-blinkit,Godrej Fab,unknown,4
-blinkit,Godrej Genteel,unknown,2
+blinkit,Godrej Ezee,unknown,3
+blinkit,Godrej Fab,unknown,5
+blinkit,Godrej Genteel,unknown,5
 blinkit,IFB Essentials,unknown,1
 blinkit,Koparo Clean,unknown,4
-blinkit,More Light,unknown,4
+blinkit,More Light,unknown,7
 blinkit,Rin,sponsored,2
-blinkit,Rin,unknown,2
+blinkit,Rin,unknown,5
 blinkit,SaveMore,unknown,1
-blinkit,Surf Excel,sponsored,4
-blinkit,Surf Excel,unknown,8
+blinkit,Surf Excel,sponsored,6
+blinkit,Surf Excel,unknown,21
 blinkit,Tide,unknown,3
 blinkit,Ujala,sponsored,1
 blinkit,Wipro Safewash,sponsored,1
-blinkit,Wipro Safewash,unknown,2
+blinkit,Wipro Safewash,unknown,3
 zepto,Ariel,unknown,109
 zepto,Beco,unknown,56
 zepto,Ghadi,unknown,22

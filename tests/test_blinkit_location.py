@@ -3,7 +3,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from collectors.blinkit import BlinkitCollector, _verify_delivery_address
+from collectors.blinkit import (
+    BlinkitCollector,
+    _verify_delivery_address,
+    select_best_location_suggestion,
+)
 import collectors.run_collect as orchestration
 
 
@@ -46,3 +50,41 @@ def test_force_does_not_override_blinkit_block(monkeypatch, tmp_path):
     result = orchestration.run_collection({"platforms": {"blinkit": {"enabled": True}}}, tmp_path, platforms_filter=["blinkit"], force=True)
     assert result == []
     browser.assert_not_called()
+
+
+def test_locality_normalisation_allows_legitimate_variations_without_weakening_pin_checks():
+    # Accepted legitimate variations
+    assert _verify_delivery_address("Delivery in 10 minutes | Bandra (W), Mumbai 400050", "Mumbai", "Bandra West", "400050") is None
+    assert _verify_delivery_address("Pali Hill, Bandra W, Mumbai", "Mumbai", "Bandra West", "400050") is None
+    assert _verify_delivery_address("Delivery in 10 mins | Bandra West, 400050", "Mumbai", "Bandra West", "400050") is None
+    assert _verify_delivery_address("Thyagaraya Nagar, Chennai 600017", "Chennai", "T Nagar", "600017") is None
+    assert _verify_delivery_address("T. Nagar, Chennai", "Chennai", "T Nagar", "600017") is None
+    assert _verify_delivery_address("Annanagar, Chennai 600040", "Chennai", "Anna Nagar", "600040") is None
+
+    # Rejected mismatches / missing city-or-PIN evidence
+    for bad in (
+        "Bandra East, Mumbai 400051",
+        "Bandra (E), Mumbai 400050",
+        "Bandra West, Mumbai 400051",
+        "Pali Hill, Bandra West",  # neither city nor matching PIN present
+        "Bandra (W), Bengaluru 400050",
+    ):
+        with pytest.raises(ValueError, match="verification failed"):
+            _verify_delivery_address(bad, "Mumbai", "Bandra West", "400050")
+
+
+def test_select_best_location_suggestion_prefers_matching_pin_and_locality():
+    idx, meta = select_best_location_suggestion(
+        [
+            "Bandra East, Mumbai 400051",
+            "Khar West, Mumbai 400052",
+            "Pali Hill, Bandra West, Mumbai 400050",
+        ],
+        city="Mumbai",
+        area="Bandra West",
+        pincode="400050",
+    )
+    assert idx == 2
+    assert meta["pin_match"] is True
+    assert meta["area_match"] is True
+    assert meta["has_conflict"] is False

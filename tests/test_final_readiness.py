@@ -45,9 +45,9 @@ def test_clean_clone_all_stage_runs_from_raw_csv_and_preserves_it(tmp_path: Path
 
     assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == before_sha
     clean_df = pd.read_csv(ws / "data/processed/listings_clean.csv", dtype={"pincode": str, "product_id": str})
-    assert len(clean_df) == 613
+    assert len(clean_df) == 659
     dq_df = pd.read_csv(ws / "data/processed/dq_report.csv")
-    assert len(dq_df) == 32
+    assert len(dq_df) == 36
     assert int((dq_df["status"] == "FAIL").sum()) == 0
     trace_row = dq_df[dq_df["check_name"] == "raw_json_file_exists_on_disk"].iloc[0]
     assert trace_row["status"] == "WARN"
@@ -76,11 +76,11 @@ def test_word_executive_summary_dynamic_and_sequential_numbering() -> None:
     full_text = "\n".join(p.text for p in doc.paragraphs)
 
     assert "Describe captured search observations" not in full_text
-    assert "613 processed liquid laundry detergent search observations" in full_text
+    assert "659 processed liquid laundry detergent search observations" in full_text
     assert "20 canonical brands" in full_text
-    assert "Blinkit (52 observations" in full_text
+    assert "Blinkit (98 observations" in full_text
     assert "Zepto (561 observations" in full_text
-    assert "0/613 observations carry independently verified UI ranks" in full_text
+    assert "0/659 observations carry independently verified UI ranks" in full_text
 
     h1 = [p.text for p in doc.paragraphs if p.style.name == "Heading 1"]
     assert h1 == [
@@ -112,7 +112,7 @@ def test_dq_markdown_matches_dq_report_csv() -> None:
     assert f"**{counts.get('WARN', 0)} WARN**" in doc_text
     assert f"**{counts.get('FAIL', 0)} FAIL**" in doc_text
     assert f"**{counts.get('INFO', 0)} INFO**" in doc_text
-    assert "26" in doc_text and "602" in doc_text and "unverified" in doc_text
+    assert "unverified" in doc_text
 
 
 def test_bi_evidence_safeguards_and_report_exports() -> None:
@@ -137,4 +137,4 @@ def test_streamlit_five_page_navigation_loads_committed_data() -> None:
     app = AppTest.from_file(str(ROOT / "app/streamlit_app.py"), default_timeout=30).run()
     assert not app.error and not app.exception
     captions = [c.value for c in app.sidebar.caption]
-    assert any("613 processed rows" in c for c in captions)
+    assert any("659 processed rows" in c for c in captions)

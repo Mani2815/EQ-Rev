@@ -15,8 +15,8 @@ def skus_per_brand(df: pd.DataFrame) -> pd.DataFrame:
         .agg(
             unique_skus=("product_id", "nunique"),
             total_listings=("product_id", "count"),
-            in_stock_listings=("in_stock", lambda s: int(s.sum())),
-            oos_listings=("in_stock", lambda s: int((~s).sum())),
+            in_stock_listings=("in_stock", lambda s: int(s.eq(True).sum())),
+            oos_listings=("in_stock", lambda s: int(s.eq(False).sum())),
             pack_sizes_count=("pack_size_label", "nunique"),
             variants_count=("variant", "nunique"),
             is_private_label=("is_private_label", "max"),

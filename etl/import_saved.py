@@ -67,7 +67,10 @@ def prepare_manifest(manifest_path: Path, project_root: Path) -> list[Capture]:
             raise ValueError("Each capture needs one of the four target cities and a six-digit string PIN")
         if keyword not in keywords or not re.fullmatch(r"[a-zA-Z0-9_-]+", keywords[keyword]):
             raise ValueError("Keyword must match config/keywords.yaml and have a safe slug")
-        timestamp, compact = _timestamp(entry.get("capture_timestamp"))
+        timestamp_value = entry.get("capture_timestamp")
+        if not timestamp_value and entry.get("capture_timestamp_unknown") is not True:
+            raise ValueError("Provide capture_timestamp or explicitly mark capture_timestamp_unknown")
+        timestamp, compact = _timestamp(timestamp_value) if timestamp_value else ("", "unknown")
         if not isinstance(entry.get("file"), str):
             raise ValueError("Each capture needs a JSON file path")
         source = (manifest_path.parent / entry["file"]).resolve()
@@ -155,8 +158,9 @@ def append_captures(captures: list[Capture], project_root: Path) -> int:
             raise ValueError("Raw CSV schema differs from the existing pipeline; no files were imported")
         existing = {tuple(str(row.get(k) or "") for k in KEYS) for row in reader}
     existing_hashes = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (project_root / "data/raw_json").rglob("*.json")}
-    if any(capture.sha256 in existing_hashes for capture in captures):
-        raise ValueError("A source with identical content is already in the saved evidence")
+    captures = [capture for capture in captures if capture.sha256 not in existing_hashes]
+    if not captures:
+        return 0
     new_rows = []
     for capture in captures:
         if (project_root / capture.destination).exists():
@@ -175,6 +179,14 @@ def append_captures(captures: list[Capture], project_root: Path) -> int:
             file.write(capture.content)
     with raw_csv.open("a", newline="", encoding="utf-8") as file:
         csv.DictWriter(file, fieldnames=RAW_LISTINGS_COLUMNS, extrasaction="ignore").writerows(new_rows)
+    audit = project_root / "data/manual_imports/blinkit/import_timestamps.csv"
+    audit.parent.mkdir(parents=True, exist_ok=True)
+    with audit.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if file.tell() == 0:
+            writer.writerow(["raw_json_file", "import_timestamp_utc", "source_filename", "sha256"])
+        for capture in captures:
+            writer.writerow([capture.destination.as_posix(), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), capture.source.name, capture.sha256])
     _write_optional_sidecars(captures, project_root)
     return len(new_rows)
 

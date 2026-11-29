@@ -1,5 +1,9 @@
 platform,city,pincodes_covered,listings,unique_skus,in_stock_listings,oos_listings,in_stock_pct,stockout_pct,sponsored_pct,avg_price,avg_price_per_litre,avg_discount_pct
 blinkit,Bengaluru,2,52,33,52,0,100.0,0.0,21.2,312.02,175.53,14.0
+blinkit,Chennai,1,12,12,12,0,100.0,0.0,25.0,270.25,177.01,11.3
+blinkit,Delhi,1,11,11,11,0,100.0,0.0,18.2,359.09,111.27,12.2
+blinkit,Hyderabad,1,12,12,12,0,100.0,0.0,25.0,326.83,168.23,10.6
+blinkit,Mumbai,1,11,11,11,0,100.0,0.0,18.2,312.09,178.44,11.5
 zepto,Bengaluru,2,112,62,112,0,100.0,0.0,0.0,332.31,148.21,15.4
 zepto,Chennai,2,118,61,118,0,100.0,0.0,0.0,352.31,151.98,15.4
 zepto,Delhi,2,95,61,95,0,100.0,0.0,0.0,329.31,143.88,15.0

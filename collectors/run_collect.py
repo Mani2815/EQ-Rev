@@ -129,60 +129,116 @@ def evaluate_block_resumption(
     blocked_records: list[dict[str, str]],
     resume_after_access_renewal: bool = False,
     now_utc: datetime | None = None,
+    require_renewal_when_elapsed: bool = True,
 ) -> tuple[bool, str]:
-    """Check whether a historically blocked platform meets all requirements for cautious resumption.
+    """Check whether a historically blocked platform/session meets server cooldown and renewal requirements.
 
     Historical block rows in collection_log.csv are never deleted or bypassed via --force.
+    When Retry-After is absent on an endpoint_session (e.g. /v5/carts) record, no cooldown
+    duration is invented; unrelated pending PINs remain eligible while that session's retry
+    still requires explicit resumption acknowledgment.
     """
     plat_blocks = [r for r in blocked_records if r.get("platform") == platform]
     if not plat_blocks:
         return True, "no historical block recorded"
 
-    latest = plat_blocks[-1]
-    latest_ts = latest.get("scrape_ts", "")
-    info = classify_blocked_record(latest) if "category" not in latest else latest
-    latest_desc = (
-        f"{latest.get('city', '')} {latest.get('pincode', '')} at {latest_ts or 'unknown time'} "
-        f"[{info.get('category', 'blocked')}, scope={info.get('scope', 'platform')}: {latest.get('error_message', '')}]"
-    )
+    platform_blocks = [r for r in plat_blocks if r.get("scope", "platform") == "platform"]
+    endpoint_blocks = [r for r in plat_blocks if r.get("scope") == "endpoint_session"]
+    current = now_utc or datetime.now(timezone.utc)
 
-    if not resume_after_access_renewal:
-        return (
-            False,
-            f"historical block logged on {latest_desc}; pass --resume-after-access-renewal only after written authorisation, renewed access confirmation, and >={int(BLOCK_COOLDOWN_HOURS)}h cooldown",
+    # Server-indicated Retry-After cooldowns apply strictly to BOTH search API and cart/non-search endpoints.
+    for rec in plat_blocks:
+        parsed_ts = _parse_utc_iso(rec.get("scrape_ts", ""))
+        retry_after_s = extract_retry_after_from_message(rec.get("error_message", ""))
+        if parsed_ts is not None and retry_after_s is not None and (current - parsed_ts) < timedelta(seconds=retry_after_s):
+            remaining = int(round((timedelta(seconds=retry_after_s) - (current - parsed_ts)).total_seconds()))
+            return (
+                False,
+                f"server-indicated Retry-After cooldown ({int(round(retry_after_s))}s, {remaining}s remaining) "
+                f"has not elapsed since {rec.get('scrape_ts', '')} on {rec.get('city', '')} {rec.get('pincode', '')}",
+            )
+
+    if platform_blocks:
+        latest = platform_blocks[-1]
+        latest_ts = latest.get("scrape_ts", "")
+        info = classify_blocked_record(latest) if "category" not in latest else latest
+        latest_desc = (
+            f"{latest.get('city', '')} {latest.get('pincode', '')} at {latest_ts or 'unknown time'} "
+            f"[{info.get('category', 'blocked')}, endpoint_kind={info.get('endpoint_kind', 'unknown')}, "
+            f"scope={info.get('scope', 'platform')}: {latest.get('error_message', '')}]"
         )
 
-    auth_ok, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
-    if not auth_ok:
-        return False, f"cannot resume {platform} while platform authorisation is absent ({auth_reason})"
+        if not resume_after_access_renewal:
+            return (
+                False,
+                f"historical block logged on {latest_desc}; pass --resume-after-access-renewal only after written authorisation, renewed access confirmation, and >={int(BLOCK_COOLDOWN_HOURS)}h cooldown",
+            )
 
-    coll_cfg = effective_collection_config(settings, project_root=project_root)
-    if coll_cfg.get("renewed_access_confirmed") is not True or not is_valid_reference(coll_cfg.get("renewed_access_ref")):
+        auth_ok, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
+        if not auth_ok:
+            return False, f"cannot resume {platform} while platform authorisation is absent ({auth_reason})"
+
+        coll_cfg = effective_collection_config(settings, project_root=project_root)
+        if coll_cfg.get("renewed_access_confirmed") is not True or not is_valid_reference(coll_cfg.get("renewed_access_ref")):
+            return (
+                False,
+                f"renewed_access_confirmed=true and valid renewed_access_ref are required in config/authorisation.local.yaml or config/settings.yaml to resume after {latest_desc}",
+            )
+
+        parsed_ts = _parse_utc_iso(latest_ts)
+        if parsed_ts is None:
+            return False, f"historical block timestamp is unparseable ({latest_ts!r}); refusing automatic resumption"
+
+        retry_after_s = extract_retry_after_from_message(latest.get("error_message", ""))
+        required_cooldown = max(
+            timedelta(hours=BLOCK_COOLDOWN_HOURS),
+            timedelta(seconds=retry_after_s or 0.0),
+        )
+        if (current - parsed_ts) < required_cooldown:
+            return (
+                False,
+                f"cooldown period ({int(required_cooldown.total_seconds())}s required) has not elapsed since block {latest_ts}",
+            )
+
         return (
-            False,
-            f"renewed_access_confirmed=true and valid renewed_access_ref are required in config/authorisation.local.yaml or config/settings.yaml to resume after {latest_desc}",
+            True,
+            f"resumption acknowledged via {str(coll_cfg['renewed_access_ref']).strip()} (historical block on {latest_desc} preserved in collection_log.csv)",
         )
 
+    # Endpoint-session rate limits (for example /v5/carts HTTP 429): no synthetic cooldown timer is invented when Retry-After is none.
+    latest_ep = endpoint_blocks[-1]
+    latest_ts = latest_ep.get("scrape_ts", "")
     parsed_ts = _parse_utc_iso(latest_ts)
     if parsed_ts is None:
-        return False, f"historical block timestamp is unparseable ({latest_ts!r}); refusing automatic resumption"
+        return False, f"historical endpoint block timestamp is unparseable ({latest_ts!r}); refusing automatic resumption"
 
-    retry_after_s = extract_retry_after_from_message(latest.get("error_message", ""))
-    required_cooldown = max(
-        timedelta(hours=BLOCK_COOLDOWN_HOURS),
-        timedelta(seconds=retry_after_s or 0.0),
+    latest_desc = (
+        f"{latest_ep.get('city', '')} {latest_ep.get('pincode', '')} at {latest_ts} "
+        f"[endpoint_kind={latest_ep.get('endpoint_kind', 'cart_api')}, endpoint={latest_ep.get('endpoint', '')}]"
     )
-    current = now_utc or datetime.now(timezone.utc)
-    if (current - parsed_ts) < required_cooldown:
+
+    if resume_after_access_renewal:
+        auth_ok, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
+        if not auth_ok:
+            return False, f"cannot resume {platform} while platform authorisation is absent ({auth_reason})"
+        coll_cfg = effective_collection_config(settings, project_root=project_root)
+        if coll_cfg.get("renewed_access_confirmed") is not True or not is_valid_reference(coll_cfg.get("renewed_access_ref")):
+            return (
+                False,
+                f"renewed_access_confirmed=true and valid renewed_access_ref are required in config/authorisation.local.yaml or config/settings.yaml to resume after {latest_desc}",
+            )
         return (
-            False,
-            f"cooldown period ({int(required_cooldown.total_seconds())}s required) has not elapsed since block {latest_ts}",
+            True,
+            f"resumption acknowledged via {str(coll_cfg['renewed_access_ref']).strip()} (historical block on {latest_desc} preserved in collection_log.csv)",
         )
 
-    return (
-        True,
-        f"resumption acknowledged via {str(coll_cfg['renewed_access_ref']).strip()} (historical block on {latest_desc} preserved in collection_log.csv)",
-    )
+    if require_renewal_when_elapsed:
+        return (
+            False,
+            f"historical endpoint block logged on {latest_desc}; pass --resume-after-access-renewal with renewed_access_confirmed=true to retry that PIN",
+        )
+
+    return True, f"no active platform-wide or server Retry-After cooldown (endpoint_session isolated: {latest_desc})"
 
 
 def evaluate_active_platform_blocks(
@@ -192,29 +248,123 @@ def evaluate_active_platform_blocks(
     log_csv_path: Path,
     force: bool = False,
     resume_after_access_renewal: bool = False,
+    now_utc: datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Shared platform-wide block gate used by preflight diagnostics, run_collection, and CLI."""
+    """Shared block/cooldown gate used by preflight diagnostics, run_collection, and CLI."""
     blocked_platforms_raw = load_blocked_platforms(log_csv_path)
     blocked_records = load_blocked_records(log_csv_path)
     status_by_platform: dict[str, dict[str, Any]] = {}
     for plat in active_platforms:
-        if plat not in blocked_platforms_raw or (plat == "zepto" and force):
+        if plat == "zepto" and force:
             status_by_platform[plat] = {"blocked": False, "reason": "no active platform-wide block"}
             continue
-        plat_records = [r for r in blocked_records if r["platform"] == plat and r.get("scope", "platform") == "platform"]
-        if not plat_records:
-            plat_records = [r for r in blocked_records if r["platform"] == plat] or [
-                {"platform": plat, "city": "", "pincode": "", "scrape_ts": "", "error_message": "logged blocked"}
-            ]
-        can_resume, resume_reason = evaluate_block_resumption(
+        plat_all_records = [r for r in blocked_records if r["platform"] == plat]
+        if plat in blocked_platforms_raw:
+            plat_records = [r for r in plat_all_records if r.get("scope", "platform") == "platform"]
+            if not plat_records:
+                plat_records = plat_all_records or [
+                    {"platform": plat, "city": "", "pincode": "", "scrape_ts": "", "error_message": "logged blocked"}
+                ]
+            can_resume, resume_reason = evaluate_block_resumption(
+                platform=plat,
+                settings=settings,
+                project_root=project_root,
+                blocked_records=plat_records,
+                resume_after_access_renewal=resume_after_access_renewal,
+                now_utc=now_utc,
+            )
+            status_by_platform[plat] = {"blocked": not can_resume, "reason": resume_reason}
+            continue
+
+        if not plat_all_records:
+            status_by_platform[plat] = {"blocked": False, "reason": "no active platform-wide block"}
+            continue
+
+        # Check active cooldown / Retry-After on recent endpoint_session (for example /v5/carts) blocks
+        can_proceed, ep_reason = evaluate_block_resumption(
             platform=plat,
             settings=settings,
             project_root=project_root,
-            blocked_records=plat_records,
+            blocked_records=plat_all_records,
             resume_after_access_renewal=resume_after_access_renewal,
+            now_utc=now_utc,
+            require_renewal_when_elapsed=False,
         )
-        status_by_platform[plat] = {"blocked": not can_resume, "reason": resume_reason}
+        status_by_platform[plat] = {"blocked": not can_proceed, "reason": ep_reason}
     return status_by_platform
+
+
+def _partition_targets(
+    settings: dict[str, Any],
+    project_root: Path,
+    active_platforms: list[str],
+    locations: list[dict[str, Any]],
+    keywords: list[dict[str, Any]],
+    completed: set[tuple[str, str, str]],
+    blocked_records: list[dict[str, str]],
+    block_status: dict[str, dict[str, Any]],
+    force: bool = False,
+    pincode_filter: str | None = None,
+    resume_after_access_renewal: bool = False,
+) -> tuple[list[dict[str, str]], list[dict[str, str]], int, list[str]]:
+    """Partition targets consistently into pending vs skipped-blocked across preflight and execution."""
+    blocked_by_key: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for rec in blocked_records:
+        key = (rec["platform"], rec["pincode"], rec["keyword"])
+        blocked_by_key.setdefault(key, []).append(rec)
+
+    pending_targets: list[dict[str, str]] = []
+    skipped_blocked_targets: list[dict[str, str]] = []
+    force_block_reasons: list[str] = []
+    completed_count = 0
+
+    for plat in active_platforms:
+        plat_unblocked = not (block_status.get(plat) or {}).get("blocked", False)
+        for loc in locations:
+            pin = str(loc["pincode"])
+            for kw in keywords:
+                term = str(kw["term"])
+                key = (plat, pin, term)
+                entry = {
+                    "platform": plat,
+                    "city": str(loc["city"]),
+                    "pincode": pin,
+                    "area": str(loc["area"]),
+                    "keyword": term,
+                }
+                if key in completed:
+                    if force and str(pincode_filter or "") == pin:
+                        pending_targets.append(entry)
+                    else:
+                        completed_count += 1
+                    continue
+
+                key_blocks = blocked_by_key.get(key) or []
+                if key_blocks:
+                    zero_capture_only = all(int(r.get("items_captured") or 0) == 0 for r in key_blocks)
+                    explicit_pin_force = force and str(pincode_filter or "") == pin
+                    resumable_uncaptured = resume_after_access_renewal and plat_unblocked and zero_capture_only
+                    if explicit_pin_force:
+                        can_retry_pin, pin_reason = evaluate_block_resumption(
+                            platform=plat,
+                            settings=settings,
+                            project_root=project_root,
+                            blocked_records=key_blocks,
+                            resume_after_access_renewal=resume_after_access_renewal,
+                            require_renewal_when_elapsed=True,
+                        )
+                        if can_retry_pin:
+                            pending_targets.append(entry)
+                        else:
+                            skipped_blocked_targets.append(entry)
+                            force_block_reasons.append(f"{plat} {pin}: {pin_reason}")
+                    elif resumable_uncaptured:
+                        pending_targets.append(entry)
+                    else:
+                        skipped_blocked_targets.append(entry)
+                else:
+                    pending_targets.append(entry)
+    return pending_targets, skipped_blocked_targets, completed_count, force_block_reasons
 
 
 def _select_targets(
@@ -299,38 +449,25 @@ def inspect_collection_preflight(
     browser_check = verify_playwright_browser(headless=True) if check_browser else None
     auth_ok, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
 
-    blocked_keys = {
-        (b["platform"], b["pincode"], b["keyword"])
-        for b in blocked_records
-    }
-    pending_targets: list[dict[str, str]] = []
-    skipped_blocked_targets: list[dict[str, str]] = []
-    completed_count = 0
-    for plat in active_platforms:
-        for loc in locations:
-            pin = str(loc["pincode"])
-            for kw in keywords:
-                term = str(kw["term"])
-                entry = {
-                    "platform": plat,
-                    "city": str(loc["city"]),
-                    "pincode": pin,
-                    "area": str(loc["area"]),
-                    "keyword": term,
-                }
-                if (plat, pin, term) in completed:
-                    completed_count += 1
-                elif (plat, pin, term) in blocked_keys and (not force or str(pincode_filter or "") != pin):
-                    skipped_blocked_targets.append(entry)
-                else:
-                    pending_targets.append(entry)
-
     block_status = evaluate_active_platform_blocks(
         settings=settings,
         project_root=project_root,
         active_platforms=active_platforms,
         log_csv_path=log_csv_path,
         force=force,
+        resume_after_access_renewal=resume_after_access_renewal,
+    )
+    pending_targets, skipped_blocked_targets, completed_count, force_block_reasons = _partition_targets(
+        settings=settings,
+        project_root=project_root,
+        active_platforms=active_platforms,
+        locations=locations,
+        keywords=keywords,
+        completed=completed,
+        blocked_records=blocked_records,
+        block_status=block_status,
+        force=force,
+        pincode_filter=pincode_filter,
         resume_after_access_renewal=resume_after_access_renewal,
     )
 
@@ -344,6 +481,7 @@ def inspect_collection_preflight(
     for plat in active_platforms:
         if block_status[plat]["blocked"]:
             blocking_reasons.append(f"Historical block active for {plat}: {block_status[plat]['reason']}")
+    blocking_reasons.extend(force_block_reasons)
     if target_error:
         blocking_reasons.append(f"Target config issue: {target_error}")
     elif not pending_targets:
@@ -396,7 +534,8 @@ def format_collection_preflight(diag: dict[str, Any]) -> str:
     if blocks:
         block_lines = [
             f"{b['platform'].title()} {b['city']} {b['pincode']} @ {b['scrape_ts']} "
-            f"[category={b.get('category', 'unknown')}, scope={b.get('scope', 'unknown')}] "
+            f"[category={b.get('category', 'unknown')}, endpoint_kind={b.get('endpoint_kind', 'unknown')}, "
+            f"scope={b.get('scope', 'unknown')}] "
             f"({b['error_message']} — {b.get('explanation', '')})"
             for b in blocks
         ]
@@ -459,10 +598,10 @@ def run_collection(
         city_filter=city_filter,
     )
 
-    coll_cfg = settings.get("collection", {})
+    coll_cfg = effective_collection_config(settings, project_root=project_root)
     headed = bool(coll_cfg.get("headed", True))
-    delay_min = float(coll_cfg.get("delay_min_seconds", 3.0))
-    delay_max = float(coll_cfg.get("delay_max_seconds", 6.0))
+    delay_min = float(coll_cfg.get("delay_min_seconds", 10.0))
+    delay_max = float(coll_cfg.get("delay_max_seconds", 20.0))
 
     log_csv_path = resolve_path(
         settings.get("paths", {}).get("collection_log_csv", "data/processed/collection_log.csv"),
@@ -478,15 +617,34 @@ def run_collection(
         force=force,
         resume_after_access_renewal=resume_after_access_renewal,
     )
+    pending_entries, skipped_entries, _, force_block_reasons = _partition_targets(
+        settings=settings,
+        project_root=project_root,
+        active_platforms=active_platforms,
+        locations=locations,
+        keywords=keywords,
+        completed=completed,
+        blocked_records=blocked_records,
+        block_status=block_status,
+        force=force,
+        pincode_filter=pincode_filter,
+        resume_after_access_renewal=resume_after_access_renewal,
+    )
+    for reason in force_block_reasons:
+        logger.error("Refusing forced single-PIN retry (%s).", reason)
 
     collectors = {
         "blinkit": BlinkitCollector(settings=settings, project_root=project_root),
         "zepto": ZeptoCollector(settings=settings, project_root=project_root),
     }
 
-    blocked_key_set = {
-        (r["platform"], r["pincode"], r["keyword"])
-        for r in blocked_records
+    pending_key_set = {
+        (row["platform"], row["pincode"], row["keyword"])
+        for row in pending_entries
+    }
+    skipped_blocked_set = {
+        (row["platform"], row["pincode"], row["keyword"])
+        for row in skipped_entries
     }
 
     results: list[CaptureResult] = []
@@ -501,23 +659,12 @@ def run_collection(
             continue
         elif any(r["platform"] == platform for r in blocked_records):
             logger.info(
-                "Proceeding for %s on unblocked targets (%d endpoint-session record(s) isolated per PIN).",
+                "Proceeding for %s on unblocked targets (%d endpoint-session record(s) evaluated cleanly).",
                 platform,
                 sum(1 for r in blocked_records if r["platform"] == platform),
             )
-        # Check if all combinations for this platform are already completed
-        pending = [
-            (str(loc["pincode"]), str(kw["term"]))
-            for loc in locations
-            for kw in keywords
-            if (platform, str(loc["pincode"]), str(kw["term"])) not in completed
-            and (
-                (platform, str(loc["pincode"]), str(kw["term"])) not in blocked_key_set
-                or (force and str(pincode_filter or "") == str(loc["pincode"]))
-            )
-        ]
-        if not pending:
-            logger.info("All configured combinations already collected for platform=%s.", platform)
+        if not any(k[0] == platform for k in pending_key_set):
+            logger.info("No pending combinations eligible for collection on platform=%s.", platform)
             continue
         platforms_to_run.append(platform)
 
@@ -541,7 +688,8 @@ def run_collection(
                     pincode = str(loc["pincode"])
                     for kw in keywords:
                         term = str(kw["term"])
-                        if (platform, pincode, term) in completed:
+                        key = (platform, pincode, term)
+                        if key in completed and not (force and str(pincode_filter or "") == pincode):
                             logger.info(
                                 "Skipping already-collected (%s, %s, %r) [use --force to re-collect]",
                                 platform,
@@ -549,14 +697,15 @@ def run_collection(
                                 term,
                             )
                             continue
-                        if (platform, pincode, term) in blocked_key_set and (not force or str(pincode_filter or "") != pincode):
+                        if key in skipped_blocked_set:
                             logger.warning(
-                                "Preserving historical blocked session (%s, %s, %r); skipping automatic retry (requires explicit single-PIN pilot --pincode %s --force after renewal).",
+                                "Preserving historical blocked session (%s, %s, %r); skipping retry until cooldown/renewal criteria are met.",
                                 platform,
                                 pincode,
                                 term,
-                                pincode,
                             )
+                            continue
+                        if key not in pending_key_set:
                             continue
 
                         res = collector.collect(browser=browser, location=loc, keyword_cfg=kw)

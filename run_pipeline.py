@@ -12,7 +12,7 @@ from utils.config import evaluate_platform_authorisation, load_locations, resolv
 from utils.logging_config import get_logger, setup_logging_from_settings
 
 
-VALID_STAGES = ("collect", "parse", "process", "analyse", "report", "all")
+VALID_STAGES = ("collect", "parse", "process", "analyse", "report", "all", "live")
 
 
 def _has_non_empty_raw_csv(raw_csv_path: Path) -> int:
@@ -299,7 +299,21 @@ def run_stage(
         print(format_collection_preflight(diag), flush=True)
         return None
 
-    if stage == "collect":
+    if stage == "live":
+        authorized, reason = evaluate_platform_authorisation(settings, project_root=project_root)
+        if not authorized:
+            raise PermissionError(f"Live extraction requires written platform authorisation ({reason}).")
+        summary = run_stage(
+            "all", settings, project_root, platform_filter=platform_filter,
+            pincode_filter=pincode_filter, keyword_filter=keyword_filter,
+            force=True, city_filter=city_filter, collect_if_authorized=True,
+            resume_after_access_renewal=resume_after_access_renewal,
+        )
+        if summary is not None and not summary.get("new_capture_files"):
+            summary["execution_status"] = "PARTIAL"
+            summary.setdefault("collection_gaps", []).insert(0, "No new capture files were collected.")
+        return summary
+    elif stage == "collect":
         authorized, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
         if not authorized:
             raise PermissionError(
@@ -350,6 +364,7 @@ def run_stage(
         restriction_note = ""
         new_capture_files = 0
         had_non_success_collection = False
+        blocked_reasons: list[str] = []
 
         if collect_if_authorized:
             authorized, auth_reason = evaluate_platform_authorisation(settings, project_root=project_root)
@@ -368,6 +383,14 @@ def run_stage(
                     "Written authorisation verified (ref=%s); running authorised collection.",
                     auth_reason,
                 )
+                log_csv_path = resolve_path(paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"), project_root)
+                active_platforms = list(platform_filter or [p for p in ("blinkit", "zepto") if settings.get("platforms", {}).get(p, {}).get("enabled", True)])
+                block_status = evaluate_active_platform_blocks(
+                    settings=settings, project_root=project_root, active_platforms=active_platforms,
+                    log_csv_path=log_csv_path, force=force,
+                    resume_after_access_renewal=resume_after_access_renewal,
+                )
+                blocked_reasons = [f"{p}: {block_status[p]['reason']}" for p in active_platforms if block_status[p]["blocked"]]
                 collect_results = run_collection(
                     settings=settings,
                     project_root=project_root,
@@ -381,7 +404,9 @@ def run_stage(
                 if collect_results:
                     collection_mode = "Authorised Live"
                     new_capture_files = sum(r.raw_json_files_count for r in collect_results)
-                    had_non_success_collection = any(r.status in {"blocked", "partial", "failed"} for r in collect_results)
+                    had_non_success_collection = bool(blocked_reasons) or any(r.status in {"blocked", "partial", "failed"} for r in collect_results)
+                    if blocked_reasons:
+                        restriction_note = "; ".join(blocked_reasons)
                 else:
                     log_csv_path = resolve_path(
                         paths_cfg.get("collection_log_csv", "data/processed/collection_log.csv"),
@@ -452,7 +477,7 @@ def run_stage(
         _, dq_counts = _count_dq_statuses(dq_csv_path)
         has_dq_fail = dq_counts.get("FAIL", 0) > 0
         execution_status = "PARTIAL" if (has_dq_fail or had_non_success_collection or bool(restriction_note)) else "SUCCESS"
-        return build_pipeline_summary(
+        summary = build_pipeline_summary(
             settings=settings,
             project_root=project_root,
             collection_mode=collection_mode,
@@ -460,6 +485,8 @@ def run_stage(
             execution_status=execution_status,
             restriction_note=restriction_note,
         )
+        summary["new_capture_files"] = new_capture_files
+        return summary
     else:
         raise ValueError(f"Unsupported stage: {stage!r}")
 
@@ -499,7 +526,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     except Exception:
         logger.exception("Pipeline failed during stage=%s", args.stage)
-        if args.stage == "all":
+        if args.stage in {"all", "live"}:
             print(
                 "\nEQ-REV PIPELINE SUMMARY\n\nExecution status: FAILED\n",
                 flush=True,
@@ -511,6 +538,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.info("Pipeline summary generated (status=%s).", summary["execution_status"])
         print(formatted, flush=True)
 
+    if args.stage == "live" and summary and summary["execution_status"] != "SUCCESS":
+        logger.warning("Live extraction did not fully complete; see the summary.")
+        return 2
     logger.info("Completed stage=%s successfully.", args.stage)
     return 0
 

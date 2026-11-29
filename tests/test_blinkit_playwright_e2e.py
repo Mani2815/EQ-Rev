@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 from pathlib import Path
 import threading
 from urllib.parse import parse_qs, urlparse
@@ -605,5 +606,346 @@ def test_playwright_respects_retry_after_header_on_429(tmp_path: Path) -> None:
 
     assert res.status == "blocked"
     assert res.error_category == "search_api_rate_limit"
+    assert res.endpoint_kind == "search_api"
     assert res.retry_after_seconds == 120.0
     assert "retry-after=120s" in res.error_message
+    assert "search API" in res.error_message
+
+
+def test_playwright_cart_429_before_search_inspects_headers_body_and_stops_immediately(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+    _prep_project_dir(tmp_path)
+
+    requests_seen: list[str] = []
+
+    class _CartRateLimitHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_GET(self):
+            requests_seen.append(self.path)
+            if self.path.startswith("/v5/carts"):
+                body = json.dumps({"message": "Cart quota exhausted for session"}).encode("utf-8")
+                self.send_response_only(429)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Retry-After", "45")
+                self.send_header("Server", "cloudflare")
+                self.send_header("CF-Ray", "mockray123-BOM")
+                self.send_header("X-RateLimit-Remaining", "0")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            html = """<!doctype html>
+<html>
+<body>
+  <div class="LocationBar__Container" id="loc-bar">Select Location</div>
+  <input name="select-locality" id="loc-input" />
+  <input placeholder="Search for atta dal and more" id="search-input" />
+  <script>
+    fetch('/v5/carts').catch(() => {});
+  </script>
+</body>
+</html>"""
+            body = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _CartRateLimitHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        collector = BlinkitCollector(settings=_collector_settings(base_url), project_root=tmp_path)
+        with caplog.at_level("INFO"):
+            with playwright_sync.sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                try:
+                    res = collector.collect(
+                        browser=browser,
+                        location={"city": "Chennai", "pincode": "600017", "area": "T Nagar"},
+                        keyword_cfg={"term": "liquid detergent", "slug": "liquid_detergent"},
+                    )
+                finally:
+                    browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert res.status == "blocked"
+    assert res.error_category == "unrelated_endpoint_rate_limit"
+    assert res.endpoint_kind == "cart_api"
+    assert res.status_code == 429
+    assert res.retry_after_seconds == 45.0
+    assert res.response_headers.get("retry-after") == "45"
+    assert res.response_headers.get("x-ratelimit-remaining") == "0"
+    assert "Cart quota exhausted" in res.response_error
+    assert f"{base_url}/v5/carts" in res.error_message
+    assert "retry-after=45s" in res.error_message
+    assert "session=blinkit/Chennai/600017/liquid_detergent" in res.error_message
+    assert re.search(r"blocked_at=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", res.error_message)
+    assert "endpoint_kind=cart_api" in res.error_message
+    assert "Cart quota exhausted" in res.error_message
+    assert not any(p.startswith("/v1/layout/search") for p in requests_seen)
+    assert res.raw_json_files_count == 0
+    for required_field in (
+        "platform=blinkit",
+        "city=Chennai",
+        "pincode=600017",
+        "keyword=liquid detergent",
+        f"endpoint={base_url}/v5/carts",
+        "endpoint_kind=cart_api",
+        "status_code=429",
+        "timestamp=",
+        "retry_after=45s",
+        "server=cloudflare",
+        "cf_ray=mockray123-BOM",
+        "response_error=Cart quota exhausted for session",
+        "items_captured_before_block=0",
+    ):
+        assert required_field in caplog.text
+
+
+def test_playwright_cart_429_after_search_preserves_partial_json_and_logs_none_retry_after(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+    _prep_project_dir(tmp_path)
+
+    class _LateCart429Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_GET(self):
+            if self.path.startswith("/v5/carts"):
+                body = json.dumps({"error": "rate_limited"}).encode("utf-8")
+                self.send_response(429)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Server", "cloudflare")
+                self.send_header("CF-Ray", "lateray999-BOM")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            if self.path.startswith("/v1/layout/search"):
+                payload = {
+                    "is_success": True,
+                    "response": {
+                        "snippets": _make_snippets(1, 12),
+                        "pagination": {"next_url": "/v1/layout/search?q=liquid+detergent&page=1"},
+                    },
+                }
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            html = """<!doctype html>
+<html>
+<body style="min-height: 4000px;">
+  <div class="LocationBar__Container" id="loc-bar">Select Location</div>
+  <input name="select-locality" id="loc-input" />
+  <div id="suggestions"></div>
+  <input placeholder="Search for atta dal and more" id="search-input" />
+  <script>
+    const locInput = document.getElementById('loc-input');
+    const sugBox = document.getElementById('suggestions');
+    const locBar = document.getElementById('loc-bar');
+    const searchInput = document.getElementById('search-input');
+    locInput.addEventListener('input', () => {
+      sugBox.innerHTML = '<div class="LocationSearchList__LocationDetailContainer" id="sug1">Pali Hill, Bandra West, Mumbai 400050</div>';
+      document.getElementById('sug1').addEventListener('click', () => {
+        locBar.innerText = 'Delivery in 10 minutes | Bandra West, Mumbai 400050';
+      });
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        fetch('/v1/layout/search?q=' + encodeURIComponent(searchInput.value) + '&page=0')
+          .then(() => fetch('/v5/carts').catch(() => {}));
+      }
+    });
+  </script>
+</body>
+</html>"""
+            body = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _LateCart429Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        collector = BlinkitCollector(settings=_collector_settings(base_url), project_root=tmp_path)
+        with caplog.at_level("INFO"):
+            with playwright_sync.sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                try:
+                    res = collector.collect(
+                        browser=browser,
+                        location={"city": "Mumbai", "pincode": "400050", "area": "Bandra West"},
+                        keyword_cfg={"term": "liquid detergent", "slug": "liquid_detergent"},
+                    )
+                finally:
+                    browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert res.status == "blocked"
+    assert res.endpoint_kind == "cart_api"
+    assert res.raw_json_files_count == 1 and len(res.saved_files) == 1
+    assert res.items_captured == 12
+    assert res.retry_after_seconds is None
+    assert "retry-after=none" in res.error_message
+    assert "retry_after=none" in caplog.text
+    assert "items_captured_before_block=12" in caplog.text
+
+
+def test_playwright_selects_matching_pin_suggestion_normalises_locality_and_waits_for_update(tmp_path: Path) -> None:
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+    _prep_project_dir(tmp_path)
+
+    class _BandraDelayedHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_GET(self):
+            if self.path.startswith("/v1/layout/search"):
+                qs = parse_qs(urlparse(self.path).query)
+                q = qs.get("q", [""])[0]
+                payload = {
+                    "is_success": True,
+                    "response": {
+                        "snippets": _make_snippets(1, 22 if q != "prefetch_ignored" else 1),
+                        "pagination": {"next_url": None},
+                    },
+                }
+                body = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            html = """<!doctype html>
+<html>
+<body>
+  <div class="LocationBar__Container" id="loc-bar">Select Location</div>
+  <input name="select-locality" id="loc-input" />
+  <div id="suggestions"></div>
+  <input placeholder="Search for atta dal and more" id="search-input" style="height: 32px; width: 240px;" />
+  <script>
+    const locInput = document.getElementById('loc-input');
+    const sugBox = document.getElementById('suggestions');
+    const locBar = document.getElementById('loc-bar');
+    const searchInput = document.getElementById('search-input');
+
+    locInput.addEventListener('input', () => {
+      // Put a wrong PIN/area FIRST to verify the collector does not blindly click index 0.
+      sugBox.innerHTML =
+        '<div class="LocationSearchList__LocationDetailContainer" data-target="wrong">Bandra East, Mumbai 400051</div>' +
+        '<div class="LocationSearchList__LocationDetailContainer" data-target="right">Pali Hill, Bandra West, Mumbai 400050</div>';
+      sugBox.querySelectorAll('.LocationSearchList__LocationDetailContainer').forEach((el) => {
+        el.addEventListener('click', () => {
+          const target = el.getAttribute('data-target');
+          // Transitional state that previously caused premature bar_text != before_bar break
+          locBar.innerText = 'Updating delivery location...';
+          setTimeout(() => {
+            locBar.innerText = target === 'right'
+              ? 'Delivery in 10 minutes | Bandra (W), Mumbai 400050'
+              : 'Delivery in 10 minutes | Bandra East, Mumbai 400051';
+          }, 450);
+        });
+      });
+    });
+
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        fetch('/v1/layout/search?q=' + encodeURIComponent(searchInput.value));
+      }
+    });
+  </script>
+</body>
+</html>"""
+            body = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _BandraDelayedHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        collector = BlinkitCollector(settings=_collector_settings(base_url), project_root=tmp_path)
+        with playwright_sync.sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                res = collector.collect(
+                    browser=browser,
+                    location={"city": "Mumbai", "pincode": "400050", "area": "Bandra West"},
+                    keyword_cfg={"term": "liquid detergent", "slug": "liquid_detergent"},
+                )
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert res.status == "success"
+    assert res.confirmed_pincode == "400050"
+    assert res.location_verification_status == "verified"
+    assert "Bandra (W), Mumbai 400050" in res.resolved_location
+    assert res.items_captured == 22
+    assert not list((tmp_path / "logs/screenshots").rglob("*.png")) if (tmp_path / "logs/screenshots").exists() else True
+
+
+def test_playwright_location_mismatch_saves_diagnostic_screenshot(tmp_path: Path) -> None:
+    playwright_sync = pytest.importorskip("playwright.sync_api")
+    _prep_project_dir(tmp_path)
+    state = _FixtureState("Delivery in 12 minutes | Anna Nagar, Chennai 600040", mode="complete")
+    server = _run_server(state)
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        collector = BlinkitCollector(settings=_collector_settings(base_url), project_root=tmp_path)
+        with playwright_sync.sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                res = collector.collect(
+                    browser=browser,
+                    location={"city": "Chennai", "pincode": "600017", "area": "T Nagar"},
+                    keyword_cfg={"term": "liquid detergent", "slug": "liquid_detergent"},
+                )
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert res.status == "failed"
+    assert res.error_category == "location_selection_failure"
+    assert "requested=Chennai / T Nagar (600017)" in res.error_message
+    assert "Anna Nagar, Chennai 600040" in res.error_message
+    shots = list((tmp_path / "logs/screenshots").glob("blinkit_location_mismatch_600017_*.png"))
+    assert len(shots) == 1 and shots[0].stat().st_size > 0
+    assert str(shots[0].relative_to(tmp_path)) in res.error_message
+    assert not list((tmp_path / "data/verification").rglob("*.txt"))

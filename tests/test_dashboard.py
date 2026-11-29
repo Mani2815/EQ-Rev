@@ -128,9 +128,9 @@ explorer(ctx)
     app = AppTest.from_string(source, default_timeout=30).run()
     assert not app.exception, [e.message for e in app.exception]
     metric_map = {m.label: m.value for m in app.metric}
-    assert metric_map["Raw observations"] == "636"
-    assert metric_map["Processed observations"] == "613"
-    assert metric_map["Blinkit processed"] == "52"
+    assert metric_map["Raw observations"] == "684"
+    assert metric_map["Processed observations"] == "659"
+    assert metric_map["Blinkit processed"] == "98"
     assert metric_map["Zepto processed"] == "561"
     assert "PASS" in metric_map["Data quality checks"]
     assert "0 FAIL" in metric_map["Data quality checks"]
@@ -190,7 +190,7 @@ methodology(ctx)
     app = AppTest.from_string(source, default_timeout=30).run()
     assert not app.exception, [e.message for e in app.exception]
     metric_map = {m.label: m.value for m in app.metric}
-    assert int(metric_map["DQ checks"]) == 32
+    assert int(metric_map["DQ checks"]) == 36
     assert int(metric_map["FAIL"]) == 0
     subheaders = [s.value for s in app.subheader]
     assert "Collection provenance & response analysis" in subheaders
@@ -262,7 +262,7 @@ explorer(ctx)
     app = AppTest.from_string(source, default_timeout=30).run()
     assert not app.exception, [e.message for e in app.exception]
     metric_map = {m.label: m.value for m in app.metric}
-    assert metric_map["Blinkit processed"] == "54"
+    assert metric_map["Blinkit processed"] == "100"
     assert metric_map["Zepto processed"] == "561"
     assert "Chennai" in metric_map["Blinkit cities"]
     assert "Mumbai" in metric_map["Blinkit cities"]
@@ -272,14 +272,18 @@ explorer(ctx)
     plat_box = next(m for m in app.multiselect if m.label == "Platform")
     plat_box.select("blinkit").run(timeout=30)
     table = app.dataframe[0].value
-    assert list(table["product_id"]) == ["manual-chn-1"]
-    assert list(table["capture_source"]) == ["Manual API capture"]
+    assert "manual-chn-1" in list(table["product_id"])
+    assert table["capture_source"].eq("Manual API capture").all()
     assert "unverified" in table.iloc[0]["verification_summary"].lower()
 
     blinkit_app = AppTest.from_string(source.replace("explorer(ctx)", "platform_page(ctx, 'blinkit')"), default_timeout=30).run()
     assert not blinkit_app.exception
     blinkit_cities = next(m for m in blinkit_app.multiselect if m.label == "Requested city").options
     assert {"Bengaluru", "Chennai", "Mumbai"}.issubset(set(blinkit_cities))
+    price_radio = next(r for r in blinkit_app.radio if r.label == "Price measure")
+    assert "Displayed discount (%)" in price_radio.options
+    price_radio.set_value("Displayed discount (%)").run(timeout=30)
+    assert not blinkit_app.exception
 
     zepto_app = AppTest.from_string(source.replace("explorer(ctx)", "platform_page(ctx, 'zepto')"), default_timeout=30).run()
     assert not zepto_app.exception
@@ -289,4 +293,12 @@ explorer(ctx)
     assert not comp_app.exception
     city_matrix = next(d.value for d in comp_app.dataframe if "blinkit_observations" in d.value.columns)
     chn_row = city_matrix[city_matrix["city"] == "Chennai"].iloc[0]
-    assert int(chn_row["blinkit_observations"]) == 1 and int(chn_row["zepto_observations"]) == 118
+    assert int(chn_row["blinkit_observations"]) == 13 and int(chn_row["zepto_observations"]) == 118
+
+
+def test_blinkit_exported_city_csvs_match_unified_dataset():
+    clean_df = pd.read_csv(ROOT / "data/processed/listings_clean.csv", dtype={"pincode": str, "product_id": str})
+    blinkit_clean = clean_df[clean_df["platform"].eq("blinkit")]
+    all_cities_csv = pd.read_csv(ROOT / "data/processed/blinkit/blinkit_all_cities.csv", dtype={"pincode": str, "product_id": str})
+    assert len(all_cities_csv) == len(blinkit_clean)
+    assert (ROOT / "data/manual_imports/blinkit/import_audit.csv").is_file()

@@ -29,7 +29,7 @@ from utils.config import load_settings, resolve_path
 ORANGE = "#C2410C"
 LIGHT_ORANGE = "#F97316"
 CHART_COLORS = [ORANGE, "#475569", "#F97316", "#111827"]
-FILTER_KEYS = ("platform", "city", "pin", "brand", "sponsored", "session", "pack")
+FILTER_KEYS = ("platform", "city", "pin", "brand", "sponsored", "session", "pack", "source", "verification")
 FINDING_COLUMNS = {"title", "finding", "supporting_metric", "scope", "implication", "recommendation", "confidence", "limitation"}
 MATCH_COLUMNS = {"product_identity", "confirmed_pincode", "capture_date", "city", "avg_price_blinkit", "avg_price_zepto", "price_gap_inr", "comparison_status"}
 
@@ -103,6 +103,7 @@ def filters(df: pd.DataFrame, platform: str | None = None) -> pd.DataFrame:
     """Apply a common set of inclusive filters to the active processed dataset."""
     if df.empty:
         return df
+    df = _enrich_explorer_frame(df)
     base = df[df.platform.eq(platform)] if platform else df
     with st.expander("Filter observations", expanded=False):
         st.caption("Selections apply to this page. Leave a selection empty to include all available values.")
@@ -134,8 +135,10 @@ def filters(df: pd.DataFrame, platform: str | None = None) -> pd.DataFrame:
         if "filter_pack" in st.session_state:
             st.session_state.filter_pack = [v for v in st.session_state.filter_pack if v in pack_options]
         packs = st.multiselect("Pack-size segment", pack_options, key="filter_pack")
+        sources = st.multiselect("Source type", sorted(base.capture_source.dropna().unique()), key="filter_source")
+        verifications = st.multiselect("Verification status", sorted(base.verification_summary.dropna().unique()), key="filter_verification")
     out = base
-    for column, values in (("platform", platforms if not platform else []), ("city", cities), ("pincode", selected_pins), ("brand", brands), ("pack_size_label", packs)):
+    for column, values in (("platform", platforms if not platform else []), ("city", cities), ("pincode", selected_pins), ("brand", brands), ("pack_size_label", packs), ("capture_source", sources), ("verification_summary", verifications)):
         if values:
             out = out[out[column].astype(str).isin(values)]
     if status != "All":
@@ -230,7 +233,7 @@ def findings(frame: pd.DataFrame) -> None:
 
 
 PRODUCT_COLUMNS = ["platform", "city", "pincode", "product_name", "brand", "pack_size_raw", "price", "mrp", "discount_pct", "rank", "sponsored_status", "in_stock", "scrape_ts", "capture_status"]
-EXPLORER_COLUMNS = ["platform", "city", "pincode", "product_id", "product_name", "brand", "pack_size_raw", "price", "mrp", "discount_pct", "rank", "sponsored_status", "in_stock", "scrape_ts", "capture_status", "capture_source", "raw_json_file", "verification_summary"]
+EXPLORER_COLUMNS = ["platform", "city", "pincode", "product_id", "product_name", "brand", "pack_size_raw", "price", "mrp", "discount_pct", "rank", "sponsored_status", "in_stock", "scrape_ts", "import_timestamp_utc", "capture_status", "capture_source", "raw_json_file", "verification_summary"]
 
 
 def import_panel(ctx: dict) -> None:
@@ -439,6 +442,33 @@ def platform_page(ctx: dict, platform: str) -> None:
     unverified_rows = int(df.location_verification_status.astype(str).str.lower().ne("verified").sum()) if "location_verification_status" in df.columns else len(df)
     st.caption(f"Requested cities: {', '.join(sorted(df.city.dropna().astype(str).unique())) or 'Unknown'} · Requested PINs: {df.pincode.nunique()} · Capture sessions: {sessions} (incomplete/partial: {partial_sessions}) · Unverified locations: {unverified_rows:,}/{len(df):,} rows · UI rank verification: pending unless separately evidenced.")
     metrics([("Observations", f"{len(df):,}"), ("Brands", df.brand.nunique()), ("Sponsored markers", int(df.sponsored_status.eq("sponsored").sum())), ("Average selling price", money(df.price[df.price > 0].mean())), ("Verified UI ranks", int(df.ranking_verified.fillna(False).sum()))])
+    if partial_sessions > 0 or unverified_rows > 0:
+        st.info(f"Verification & pagination status: {partial_sessions}/{sessions} capture session(s) have partial pagination; {unverified_rows:,}/{len(df):,} rows use requested (unverified) delivery locations.")
+    city_pin_summary = (
+        df.assign(
+            price_num=pd.to_numeric(df["price"], errors="coerce"),
+            disc_num=pd.to_numeric(df["discount_pct"], errors="coerce") if "discount_pct" in df.columns else float("nan"),
+        )
+        .groupby(["city", "pincode"], dropna=False, as_index=False)
+        .agg(
+            observations=("product_id", "size"),
+            brands=("brand", "nunique"),
+            median_price=("price_num", "median"),
+            median_discount_pct=("disc_num", "median"),
+            capture_status=("capture_status", lambda s: ", ".join(sorted(s.dropna().astype(str).unique()))),
+        )
+        .sort_values(["city", "pincode"])
+    )
+    with st.expander("City and PIN coverage summary", expanded=(platform == "blinkit")):
+        display_table(city_pin_summary, height=220)
+        if platform == "blinkit" and not ctx["imported"]:
+            blinkit_export_dir = ROOT / "data" / "processed" / "blinkit"
+            city_exports = sorted(p.name for p in blinkit_export_dir.glob("blinkit_*.csv")) if blinkit_export_dir.is_dir() else []
+            if city_exports:
+                st.caption(f"Reproducible Blinkit CSV exports (`data/processed/blinkit/`): {', '.join(city_exports)}")
+            total_audit, pending_audit = _manual_staging_counts()
+            if pending_audit:
+                st.caption(f"Manual import audit (`data/manual_imports/blinkit/import_audit.csv`): {pending_audit} of {total_audit} staged JSON file(s) awaiting verified city, PIN code, and UTC timestamp before conversion.")
     ranking_analysis(df, tables, platform)
     left, right = st.columns([3, 2])
     with left:
@@ -459,17 +489,21 @@ def platform_page(ctx: dict, platform: str) -> None:
         st.markdown(f"**What the chart shows:** {sponsored_count} placements have a sponsored marker.  \n**Why it matters:** these observations can focus a retail-media review.  \n**Recommended next step:** inspect marked listings alongside campaign data.  \n**Limitation:** unknown is not organic; spend and ROI are unavailable.")
         with st.expander("Sponsored evidence data"): display_table(statuses, height=190)
     st.subheader("Price and discount intelligence")
-    choice = st.radio("Price measure", ["Selling price (₹)", "Price per litre (₹/L)", "Price per kilogram (₹/kg)"], horizontal=True, key=f"price_measure_{platform}")
-    field = {"Selling price (₹)": "price", "Price per litre (₹/L)": "price_per_litre", "Price per kilogram (₹/kg)": "price_per_kg"}[choice]
-    priced = df[pd.to_numeric(df[field], errors="coerce") > 0]
+    choice = st.radio("Price measure", ["Selling price (₹)", "Displayed discount (%)", "Price per litre (₹/L)", "Price per kilogram (₹/kg)"], horizontal=True, key=f"price_measure_{platform}")
+    field = {"Selling price (₹)": "price", "Displayed discount (%)": "discount_pct", "Price per litre (₹/L)": "price_per_litre", "Price per kilogram (₹/kg)": "price_per_kg"}[choice]
+    numeric_series = pd.to_numeric(df[field], errors="coerce") if field in df.columns else pd.Series(dtype=float)
+    priced = df[numeric_series.ge(0) if field == "discount_pct" else numeric_series.gt(0)]
     if priced.empty:
         st.info(f"No valid observations are available for {choice} in this selection.")
     else:
         chart(px.histogram(priced, x=field, nbins=25, color_discrete_sequence=[ORANGE], labels={field: choice, "count": "Observations"}))
-        st.markdown(f"**What the chart shows:** {len(priced):,} valid observations have a median of {money(priced[field].median())} for {choice}.  \n**Why it matters:** the distribution highlights the range of captured prices.  \n**Recommended next step:** compare equivalent product types and packs.  \n**Limitation:** product mixes differ; weight and volume prices are never combined.")
+        median_val = pd.to_numeric(priced[field], errors="coerce").median()
+        median_text = f"{median_val:.1f}%" if field == "discount_pct" else money(median_val)
+        st.markdown(f"**What the chart shows:** {len(priced):,} valid observations have a median of {median_text} for {choice}.  \n**Why it matters:** the distribution highlights the range of captured values.  \n**Recommended next step:** compare equivalent product types and packs.  \n**Limitation:** product mixes differ; weight and volume prices are never combined.")
     st.subheader("Source positions and product details")
-    display_table(df.sort_values("rank", na_position="last"), PRODUCT_COLUMNS)
-    csv_download("Download platform observations", df, f"{platform}_observations.csv", f"download_{platform}")
+    enriched_platform = _enrich_explorer_frame(df).sort_values("rank", na_position="last")
+    display_table(enriched_platform, EXPLORER_COLUMNS)
+    csv_download(f"Download {platform} observations ({len(enriched_platform):,} rows)", enriched_platform, f"{platform}_observations.csv", f"download_{platform}")
     st.subheader(f"What the {platform.title()} data tells us")
     decision_analysis(df, tables, platform)
 
@@ -578,7 +612,14 @@ def evidence_matrix(ctx: dict) -> pd.DataFrame:
 
 
 def _manual_staging_counts() -> tuple[int, int]:
-    """Return (total, incomplete_metadata) counts for staged manual captures."""
+    """Return (total, pending_metadata) counts for manual Blinkit JSON captures."""
+    audit_path = ROOT / "data" / "manual_imports" / "blinkit" / "import_audit.csv"
+    if audit_path.exists():
+        audit = pd.read_csv(audit_path, dtype=str).fillna("")
+        if audit.empty:
+            return 0, 0
+        pending = int(audit["import_status"].astype(str).isin(["pending_metadata", "validated_ready", "invalid_schema"]).sum()) if "import_status" in audit.columns else len(audit)
+        return len(audit), pending
     mapping_path = ROOT / "EQREV_Blinkit_Manual_Captures_Staging" / "capture_mapping.csv"
     if not mapping_path.exists():
         return 0, 0
@@ -713,9 +754,12 @@ def main() -> None:
     st.sidebar.title("Detergent Intelligence")
     st.sidebar.caption(f"Active dataset: {'session import' if imported else 'saved observations'} · {len(ctx['df']):,} processed rows")
     st.sidebar.caption("Source ranks and requested locations may be unverified.")
+    if not ctx["log"].empty and {"platform", "status", "scrape_ts"}.issubset(ctx["log"].columns):
+        latest = ctx["log"].fillna("").sort_values("scrape_ts").iloc[-1]
+        st.sidebar.caption(f"Latest collection log: {latest['platform']} · {latest['status']} · {latest['scrape_ts'] or 'time unknown'}")
     if ctx["df"].empty:
         if not imported and not clean_path.exists():
-            st.error(f"No processed dataset was found at `{clean_path}` (missing file). Run the offline pipeline or include the processed CSV in Git.")
+            st.error(f"No processed dataset was found at `{clean_path}` (missing file). Run `python run_pipeline.py --stage live` after configuring access, or run `--stage all` using saved data.")
         elif not imported:
             st.error(f"No processed dataset was loaded from `{clean_path}` (file is empty or contains 0 observations).")
         else:

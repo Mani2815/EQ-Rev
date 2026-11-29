@@ -50,8 +50,7 @@ def test_manifest_preview_and_append_preserve_existing_rows_and_raw_link(workspa
     assert len(rows) == 2 and rows[0]["product_id"] == "old"
     assert rows[1]["city"] == "Chennai" and rows[1]["pincode"] == "600001"
     assert (workspace / rows[1]["raw_json_file"]).read_bytes() == (workspace / "capture.json").read_bytes()
-    with pytest.raises(ValueError, match="identical content"):
-        append_captures(captures, workspace)
+    assert append_captures(captures, workspace) == 0
 
 
 @pytest.mark.parametrize("bad", [{"response": {"snippets": []}}, {"is_success": True, "response": {"snippets": [{"widget_type": "product_card_snippet_type_2", "data": {}}]}}])
@@ -81,3 +80,17 @@ def test_parse_preserves_existing_rows_and_handles_utf8_bom(workspace):
     assert len(rows) == 2
     assert [row["product_id"] for row in rows] == ["old", "123"]
     assert (workspace / rows[1]["raw_json_file"]).exists()
+
+
+def test_unknown_capture_time_has_separate_import_timestamp_and_is_idempotent(workspace):
+    manifest = write_capture(workspace, payload(), capture_timestamp=None, capture_timestamp_unknown=True)
+    captures = prepare_manifest(manifest, workspace)
+    assert captures[0].rows[0]["scrape_ts"] == ""
+    assert append_captures(captures, workspace) == 1
+    assert append_captures(captures, workspace) == 0
+    with (workspace / "data/manual_imports/blinkit/import_timestamps.csv").open(newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 1 and rows[0]["import_timestamp_utc"].endswith("Z")
+    run_parse({}, workspace)
+    with (workspace / "data/raw/raw_listings.csv").open(newline="") as fh:
+        assert len(list(csv.DictReader(fh))) == 2

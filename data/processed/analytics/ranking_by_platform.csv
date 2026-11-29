@@ -1,20 +1,20 @@
 platform,keyword,brand,observations,ranked_observations,observed_top3,observed_top5,observed_top10,candidate_average_rank,candidate_median_rank,candidate_best_rank,verified_rank_count,verified_average_rank,verified_median_rank,verified_best_rank,verification_status
-blinkit,liquid detergent,Ariel,2,2,0.0,0.0,0.0,32.5,32.5,30,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,Beco,6,6,0.0,0.0,2.0,20.0,17.0,8,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Ariel,11,11,0.0,0.0,0.0,20.545454545454547,21.0,13,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Beco,14,14,0.0,0.0,2.0,19.928571428571427,19.0,8,0,,,,Provisional source positions; requested location
 blinkit,liquid detergent,Born Good,1,1,0.0,0.0,0.0,21.0,21.0,21,0,,,,Provisional source positions; requested location
 blinkit,liquid detergent,Ghadi,3,3,0.0,0.0,2.0,12.666666666666666,7.0,6,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,Godrej Ezee,1,1,0.0,0.0,0.0,13.0,13.0,13,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,Godrej Fab,4,4,2.0,2.0,3.0,6.25,6.0,2,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,Godrej Genteel,2,2,0.0,0.0,0.0,25.5,25.5,24,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Godrej Ezee,4,4,0.0,0.0,0.0,19.75,21.0,13,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Godrej Fab,5,5,2.0,2.0,3.0,7.8,10.0,2,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Godrej Genteel,5,5,0.0,0.0,0.0,21.2,22.0,15,0,,,,Provisional source positions; requested location
 blinkit,liquid detergent,IFB Essentials,1,1,0.0,0.0,0.0,34.0,34.0,34,0,,,,Provisional source positions; requested location
 blinkit,liquid detergent,Koparo Clean,4,4,0.0,0.0,0.0,23.75,24.0,16,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,More Light,4,4,0.0,2.0,4.0,5.25,5.0,4,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,Rin,4,4,2.0,2.0,4.0,6.0,6.0,3,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,More Light,7,7,0.0,2.0,4.0,10.285714285714286,7.0,4,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Rin,7,7,2.0,2.0,4.0,13.0,9.0,3,0,,,,Provisional source positions; requested location
 blinkit,liquid detergent,SaveMore,1,1,0.0,0.0,0.0,26.0,26.0,26,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,Surf Excel,12,12,2.0,4.0,4.0,11.75,12.0,1,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Surf Excel,27,27,2.0,4.0,4.0,14.814814814814815,15.0,1,0,,,,Provisional source positions; requested location
 blinkit,liquid detergent,Tide,3,3,0.0,0.0,0.0,19.0,19.0,16,0,,,,Provisional source positions; requested location
 blinkit,liquid detergent,Ujala,1,1,0.0,0.0,0.0,29.0,29.0,29,0,,,,Provisional source positions; requested location
-blinkit,liquid detergent,Wipro Safewash,3,3,0.0,0.0,0.0,26.0,23.0,22,0,,,,Provisional source positions; requested location
+blinkit,liquid detergent,Wipro Safewash,4,4,0.0,0.0,0.0,23.0,22.5,14,0,,,,Provisional source positions; requested location
 zepto,liquid detergent,Ariel,109,109,0.0,0.0,4.0,35.22018348623853,36.0,7,0,,,,Provisional source positions; requested location
 zepto,liquid detergent,Beco,56,56,0.0,2.0,7.0,30.285714285714285,27.0,5,0,,,,Provisional source positions; requested location
 zepto,liquid detergent,Ghadi,22,22,4.0,4.0,8.0,22.636363636363637,24.5,2,0,,,,Provisional source positions; requested location
